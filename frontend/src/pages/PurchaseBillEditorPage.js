@@ -9,7 +9,7 @@ import {
 import { ArrowBack, Save, Add, Delete, ReceiptLong, Search } from '@mui/icons-material';
 import { alpha } from '@mui/material/styles';
 import { procurementAPI, purchaseBillAPI } from '../services/api';
-import { slate, sectionPaperSxByIndex } from '../theme/appTheme';
+import { accent, slate, sectionPaperSxByIndex } from '../theme/appTheme';
 import BillLineParticulars from '../components/procurement/BillLineParticulars';
 import PurchaseBillDocuments from '../components/procurement/PurchaseBillDocuments';
 import { parseParticulars } from '../utils/parseParticulars';
@@ -649,7 +649,24 @@ export default function PurchaseBillEditorPage() {
         </Box>
 
         {hasLinkedPos && (
-          <Box sx={{ mb: 1.5 }}>
+          <Box
+            sx={{
+              mb: 2,
+              p: 1.5,
+              borderRadius: 2.5,
+              bgcolor: '#fff',
+              border: `1px solid ${alpha(accent.dark, 0.38)}`,
+              boxShadow: `
+                inset 0 1px 0 ${alpha('#fff', 0.95)},
+                0 1px 0 ${alpha(accent.dark, 0.2)},
+                0 7px 0 ${alpha(accent.main, 0.22)},
+                0 12px 20px ${alpha(slate[900], 0.14)}
+              `,
+            }}
+          >
+            <Typography sx={{ fontWeight: 800, fontSize: '0.78rem', letterSpacing: '0.06em', textTransform: 'uppercase', color: accent.dark, mb: 1 }}>
+              Add received items
+            </Typography>
             <Autocomplete
               size="small"
               options={availableCatalog}
@@ -713,18 +730,34 @@ export default function PurchaseBillEditorPage() {
               renderInput={(params) => (
                 <TextField
                   {...params}
-                  label="Search trim or properties to add"
-                  placeholder="e.g. button black 18L"
+                  placeholder="Search trim or properties to add — e.g. button black 18L"
                   InputProps={{
                     ...params.InputProps,
                     startAdornment: (
                       <>
-                        <Search sx={{ color: slate[400], ml: 0.5, mr: 0.5, fontSize: 18 }} />
+                        <Search sx={{ color: accent.dark, ml: 0.75, mr: 0.75, fontSize: 22 }} />
                         {params.InputProps.startAdornment}
                       </>
                     ),
                   }}
-                  sx={sxInput}
+                  sx={{
+                    '& .MuiOutlinedInput-root': {
+                      bgcolor: '#f3faf9',
+                      borderRadius: 2,
+                      minHeight: 52,
+                      fontSize: '0.95rem',
+                      fontWeight: 700,
+                      boxShadow: `inset 0 3px 6px ${alpha(slate[900], 0.14)}, inset 0 -1px 0 ${alpha('#fff', 0.95)}`,
+                      '& fieldset': { borderWidth: 2, borderColor: alpha(accent.main, 0.65) },
+                      '&:hover fieldset': { borderColor: accent.main },
+                      '&.Mui-focused': {
+                        boxShadow: `inset 0 3px 6px ${alpha(slate[900], 0.16)}, 0 0 0 4px ${alpha(accent.main, 0.18)}`,
+                      },
+                      '&.Mui-focused fieldset': { borderWidth: 2, borderColor: accent.dark },
+                    },
+                    '& .MuiOutlinedInput-input': { py: 1.4 },
+                    '& .MuiOutlinedInput-input::placeholder': { color: slate[600], opacity: 1, fontWeight: 600 },
+                  }}
                 />
               )}
             />
