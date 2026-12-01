@@ -112,6 +112,9 @@ class PurchaseOrder(models.Model):
     supplier_ack_date = models.DateField(blank=True, null=True)
     notes = models.TextField(blank=True, null=True)
 
+    reminder_count = models.PositiveIntegerField(default=0)
+    last_reminder_at = models.DateTimeField(blank=True, null=True)
+
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='created_pos')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -281,6 +284,11 @@ class PurchaseBill(models.Model):
         blank=True,
         related_name='bills',
     )
+    purchase_orders = models.ManyToManyField(
+        PurchaseOrder,
+        blank=True,
+        related_name='linked_bills',
+    )
     supplier_name = models.CharField(max_length=200)
     bill_date = models.DateField()
     received_date = models.DateField(
@@ -321,6 +329,15 @@ class PurchaseBill(models.Model):
 
     def __str__(self):
         return f"{self.internal_ref} — {self.bill_number}"
+
+    def linked_pos(self):
+        """Supplier POs on this bill. The single FK stays as the first PO."""
+        rows = list(self.purchase_orders.all())
+        if rows:
+            return rows
+        if self.purchase_order_id:
+            return [self.purchase_order]
+        return []
 
     @property
     def balance_due(self):

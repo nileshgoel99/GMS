@@ -3,6 +3,7 @@ from .models import Role
 # Modules granted when another module is assigned (e.g. indents → trims for BOM work).
 IMPLIED_MODULE_ACCESS = {
     'trims': ['indents'],
+    'pricing': ['trims', 'buyer_pos'],
 }
 
 

@@ -28,6 +28,8 @@ import CuttingEditorPage from './pages/CuttingEditorPage';
 import Indents from './pages/Indents';
 import IndentEditorPage from './pages/IndentEditorPage';
 import TrimsLibraryPage from './pages/TrimsLibraryPage';
+import PricingStudioPage from './pages/PricingStudioPage';
+import PricingStudioEditorPage from './pages/PricingStudioEditorPage';
 import SuppliersPage from './pages/SuppliersPage';
 import CompanyPage from './pages/CompanyPage';
 import BuyerPOs from './pages/BuyerPOs';
@@ -68,6 +70,8 @@ const router = createBrowserRouter([
       { path: 'indents', element: <Indents /> },
       { path: 'indents/:id', element: <IndentEditorPage /> },
       { path: 'trims', element: <TrimsLibraryPage /> },
+      { path: 'pricing/:id', element: <PricingStudioEditorPage /> },
+      { path: 'pricing', element: <PricingStudioPage /> },
       { path: 'suppliers', element: <SuppliersPage /> },
       { path: 'inventory', element: <Inventory /> },
       { path: 'sales/:id', element: <SalesEntryEditorPage /> },

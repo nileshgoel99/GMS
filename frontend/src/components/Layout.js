@@ -38,6 +38,7 @@ import {
   Business as BusinessIcon,
   ReceiptLong as ReceiptLongIcon,
   PointOfSale as PointOfSaleIcon,
+  RequestQuote as RequestQuoteIcon,
   LocalShipping as LocalShippingIcon,
   Inventory2 as InventoryIcon,
   ManageAccounts as ManageAccountsIcon,
@@ -90,6 +91,7 @@ const navGroups = [
     items: [
       { text: 'Buyers', icon: <PublicIcon />, path: '/customers', module: 'customers' },
       { text: 'Buyer POs', icon: <ReceiptLongIcon />, path: '/buyer-pos', module: 'buyer_pos' },
+      { text: 'Pricing Studio', icon: <RequestQuoteIcon />, path: '/pricing', module: 'pricing' },
       { text: 'Sales', icon: <PointOfSaleIcon />, path: '/sales', module: 'sales' },
       { text: 'Proforma invoices', icon: <AssignmentIcon />, path: '/orders', module: 'pi' },
     ],
@@ -377,6 +379,9 @@ const Layout = ({ children }) => {
       return {
         title: params.get('mode') === 'fabric' ? 'Raise Fabric PO' : 'Raise Trim PO',
       };
+    }
+    if (location.pathname.startsWith('/pricing')) {
+      return { title: location.pathname === '/pricing' ? 'Pricing Studio' : 'Pricing sheet' };
     }
     const path = location.pathname;
     let meta = routeMeta[path];

@@ -1,15 +1,19 @@
 from decimal import Decimal
 
 from django.db.models import Count, Sum, F, Exists, OuterRef
+from django.utils import timezone
+from rest_framework import serializers as drf_serializers
 from rest_framework import viewsets, filters, status, parsers
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
+from company.models import CompanyProfile
 from .models import PurchaseOrder, PurchaseOrderItem, POReceipt, PurchaseBill, PurchaseBillDocument
 from .po_numbering import next_supplier_po_number
 from .bill_numbering import next_purchase_bill_ref
 from .payment_due import build_bills_payables_payload, month_bounds
 from .stock_receive import reverse_purchase_bill_stock
+from .supplier_terms import ensure_same_supplier, fixed_supplier_payment_terms
 from inventory.models import InventoryLog
 from .serializers import (
     PurchaseOrderSerializer,
@@ -55,6 +59,43 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
+
+    @action(detail=True, methods=['post'], url_path='send-reminder')
+    def send_reminder(self, request, pk=None):
+        """Record a delivery reminder and return an email the user can send."""
+        po = self.get_object()
+        email = (po.vendor_email or '').strip()
+        if not email and po.supplier_id:
+            email = (po.supplier.email or '').strip()
+        if not email:
+            return Response(
+                {'detail': 'This supplier has no email address. Add one on the supplier, then send the reminder.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        po.reminder_count = (po.reminder_count or 0) + 1
+        po.last_reminder_at = timezone.now()
+        po.save(update_fields=['reminder_count', 'last_reminder_at', 'updated_at'])
+
+        company = CompanyProfile.objects.filter(pk=1).first()
+        company_name = ((company.legal_name if company else '') or '').strip() or 'Our team'
+        delivery = po.expected_delivery_date.strftime('%d-%m-%Y') if po.expected_delivery_date else 'the agreed date'
+        subject = f'Delivery reminder — {po.po_number}'
+        body = (
+            f'Dear {po.vendor_name},\n\n'
+            f'This is a reminder for purchase order {po.po_number}.\n'
+            f'Expected delivery date: {delivery}.\n\n'
+            f'Please confirm the dispatch status.\n\n'
+            f'Regards,\n{company_name}'
+        )
+        return Response({
+            'id': po.id,
+            'email': email,
+            'subject': subject,
+            'body': body,
+            'reminder_count': po.reminder_count,
+            'last_reminder_at': po.last_reminder_at.isoformat(),
+        })
 
     @action(detail=False, methods=['get'], url_path='next-po-number')
     def next_po_number(self, request):
@@ -146,18 +187,25 @@ class PurchaseBillViewSet(viewsets.ModelViewSet):
     queryset = PurchaseBill.objects.all().select_related(
         'supplier', 'purchase_order', 'created_by',
     ).prefetch_related(
-        'items__po_item', 'items__trim', 'documents__uploaded_by',
+        'purchase_orders',
+        'items__po_item__po', 'items__trim', 'documents__uploaded_by',
     )
     serializer_class = PurchaseBillSerializer
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['status', 'supplier', 'purchase_order', 'bill_date']
-    search_fields = ['internal_ref', 'bill_number', 'supplier_name', 'purchase_order__po_number']
+    search_fields = [
+        'internal_ref', 'bill_number', 'supplier_name',
+        'purchase_order__po_number', 'purchase_orders__po_number',
+    ]
     ordering_fields = ['bill_date', 'due_date', 'created_at', 'internal_ref']
 
     def get_serializer_class(self):
         if self.action == 'list':
             return PurchaseBillListSerializer
         return PurchaseBillSerializer
+
+    def filter_queryset(self, queryset):
+        return super().filter_queryset(queryset).distinct()
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
@@ -233,46 +281,78 @@ class PurchaseBillViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='prefill-from-po')
     def prefill_from_po(self, request):
-        """Build purchase bill draft from a supplier PO (partial receipts supported)."""
-        po_id = request.query_params.get('po_id')
-        if not po_id:
+        """Build a purchase bill draft from one or more supplier POs."""
+        raw = request.query_params.get('po_ids') or request.query_params.get('po_id') or ''
+        ids = []
+        for part in str(raw).split(','):
+            part = part.strip()
+            if part.isdigit():
+                ids.append(int(part))
+        if not ids:
             return Response({'detail': 'po_id is required.'}, status=status.HTTP_400_BAD_REQUEST)
-        try:
-            po = PurchaseOrder.objects.prefetch_related('items__trim').get(pk=po_id)
-        except PurchaseOrder.DoesNotExist:
-            return Response({'detail': 'Purchase order not found.'}, status=status.HTTP_404_NOT_FOUND)
 
+        found = {
+            po.id: po
+            for po in PurchaseOrder.objects.filter(pk__in=ids).select_related('supplier').prefetch_related('items__trim')
+        }
+        missing = [pk for pk in ids if pk not in found]
+        if missing:
+            return Response({'detail': 'Purchase order not found.'}, status=status.HTTP_404_NOT_FOUND)
+        ordered = [found[pk] for pk in ids]
+        try:
+            ensure_same_supplier(ordered)
+        except drf_serializers.ValidationError as exc:
+            return Response(exc.detail, status=status.HTTP_400_BAD_REQUEST)
+
+        supplier = next((po.supplier for po in ordered if po.supplier_id), None)
+        first = ordered[0]
         items = []
-        for idx, line in enumerate(po.items.all(), start=1):
-            ordered = line.quantity_ordered or Decimal('0')
-            received_prev = line.quantity_received or Decimal('0')
-            pending = max(Decimal('0'), ordered - received_prev)
-            items.append({
-                'serial_no': idx,
-                'po_item': line.id,
-                'trim': line.trim_id,
-                'trim_name': line.trim.name if line.trim_id else '',
-                'particulars': line.particulars or (line.trim.name if line.trim_id else ''),
-                'hsn_code': line.hsn_code or '',
-                'quantity_ordered': str(ordered),
-                'quantity_received_previous': str(received_prev),
-                'quantity_billed': str(pending) if pending > 0 else '',
-                'unit': line.unit or 'PCS',
-                'unit_price': str(line.unit_price or 0),
-            })
+        serial = 1
+        for po in ordered:
+            for line in po.items.all():
+                ordered_qty = line.quantity_ordered or Decimal('0')
+                received_prev = line.quantity_received or Decimal('0')
+                pending = max(Decimal('0'), ordered_qty - received_prev)
+                items.append({
+                    'serial_no': serial,
+                    'po_item': line.id,
+                    'po_id': po.id,
+                    'po_number': po.po_number,
+                    'trim': line.trim_id,
+                    'trim_name': line.trim.name if line.trim_id else '',
+                    'particulars': line.particulars or (line.trim.name if line.trim_id else ''),
+                    'hsn_code': line.hsn_code or '',
+                    'quantity_ordered': str(ordered_qty),
+                    'quantity_received_previous': str(received_prev),
+                    'quantity_billed': str(pending) if pending > 0 else '',
+                    'unit': line.unit or 'PCS',
+                    'unit_price': str(line.unit_price or 0),
+                })
+                serial += 1
 
         return Response({
-            'purchase_order': po.id,
-            'po_number': po.po_number,
-            'supplier': po.supplier_id,
-            'supplier_name': po.vendor_name,
-            'payment_terms': (po.payment_terms or '').strip(),
-            'tax_mode': po.tax_mode,
-            'cgst_percent': str(po.cgst_percent or 0),
-            'sgst_percent': str(po.sgst_percent or 0),
-            'igst_percent': str(po.igst_percent or 0),
-            'received_date': po.actual_delivery_date.isoformat() if po.actual_delivery_date else (
-                po.expected_delivery_date.isoformat() if po.expected_delivery_date else None
+            'purchase_order': first.id,
+            'purchase_orders': [po.id for po in ordered],
+            'po_number': ', '.join(po.po_number for po in ordered if po.po_number),
+            'linked_pos': [
+                {
+                    'id': po.id,
+                    'po_number': po.po_number,
+                    'vendor_name': po.vendor_name,
+                    'supplier': po.supplier_id,
+                    'payment_terms': (po.payment_terms or '').strip(),
+                }
+                for po in ordered
+            ],
+            'supplier': supplier.id if supplier else first.supplier_id,
+            'supplier_name': supplier.name if supplier else first.vendor_name,
+            'payment_terms': fixed_supplier_payment_terms(supplier, ordered),
+            'tax_mode': first.tax_mode,
+            'cgst_percent': str(first.cgst_percent or 0),
+            'sgst_percent': str(first.sgst_percent or 0),
+            'igst_percent': str(first.igst_percent or 0),
+            'received_date': first.actual_delivery_date.isoformat() if first.actual_delivery_date else (
+                first.expected_delivery_date.isoformat() if first.expected_delivery_date else None
             ),
             'items': items,
         })

@@ -1387,6 +1387,7 @@ export default function SupplierPOEditorPage() {
       vendor_email: supplier.email || '',
       vendor_phone: supplier.phone || '',
       attention: supplier.contact_person || f.attention,
+      payment_terms: (supplier.payment_terms || '').trim() || f.payment_terms,
       ...(taxMode ? { tax_mode: taxMode } : {}),
     }));
   };

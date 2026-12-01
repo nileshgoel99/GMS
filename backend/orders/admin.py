@@ -9,6 +9,11 @@ from .models import (
     ItemIndentTemplate,
     BuyerPO,
     BuyerPOLine,
+    PricingSheet,
+    PricingStyle,
+    PricingCategory,
+    PricingLine,
+    PricingStyleName,
 )
 
 
@@ -67,6 +72,50 @@ class BuyerPOLineInline(admin.TabularInline):
     model = BuyerPOLine
     extra = 0
     fields = ['line_number', 'item_code', 'item_name', 'is_fabric', 'fabric', 'color', 'customer_ref', 'quantity', 'uom', 'unit_price', 'discount', 'delivery_date', 'line_amount']
+
+
+class PricingStyleInline(admin.TabularInline):
+    model = PricingStyle
+    extra = 0
+    show_change_link = True
+
+
+class PricingCategoryInline(admin.TabularInline):
+    model = PricingCategory
+    extra = 0
+    show_change_link = True
+
+
+class PricingLineInline(admin.TabularInline):
+    model = PricingLine
+    extra = 0
+    raw_id_fields = ['trim']
+
+
+@admin.register(PricingSheet)
+class PricingSheetAdmin(admin.ModelAdmin):
+    list_display = ['company_name', 'customer', 'updated_at']
+    search_fields = ['company_name', 'styles__style_name']
+    raw_id_fields = ['customer', 'created_by']
+    inlines = [PricingStyleInline]
+
+
+@admin.register(PricingStyle)
+class PricingStyleAdmin(admin.ModelAdmin):
+    list_display = ['style_name', 'sheet']
+    inlines = [PricingCategoryInline]
+
+
+@admin.register(PricingCategory)
+class PricingCategoryAdmin(admin.ModelAdmin):
+    list_display = ['name', 'style']
+    inlines = [PricingLineInline]
+
+
+@admin.register(PricingStyleName)
+class PricingStyleNameAdmin(admin.ModelAdmin):
+    list_display = ['name', 'created_at']
+    search_fields = ['name']
 
 
 @admin.register(BuyerPO)

@@ -7,6 +7,7 @@ ALL_MODULES = [
     ('pi', 'Proforma invoices'),
     ('indents', 'Indents'),
     ('trims', 'Trims library'),
+    ('pricing', 'Pricing Studio'),
     ('suppliers', 'Suppliers'),
     ('inventory', 'Inventory / stock'),
     ('sales', 'Sales entry (incoming payments)'),
@@ -42,7 +43,7 @@ DEFAULT_ROLES = [
         'description': 'Buyer POs, PIs, and indents',
         'is_admin': False,
         'is_system': True,
-        'modules': ['dashboard', 'customers', 'buyer_pos', 'pi', 'indents', 'trims'],
+        'modules': ['dashboard', 'customers', 'buyer_pos', 'pi', 'indents', 'trims', 'pricing'],
     },
     {
         'code': 'ACCOUNTS',
@@ -58,6 +59,6 @@ DEFAULT_ROLES = [
         'description': 'Indents and supplier POs',
         'is_admin': False,
         'is_system': True,
-        'modules': ['dashboard', 'indents', 'supplier_po', 'suppliers', 'trims'],
+        'modules': ['dashboard', 'indents', 'supplier_po', 'suppliers', 'trims', 'pricing'],
     },
 ]

@@ -7,6 +7,7 @@ export const ALL_MODULES = [
   { key: 'pi', label: 'Proforma invoices' },
   { key: 'indents', label: 'Indents' },
   { key: 'trims', label: 'Trims library' },
+  { key: 'pricing', label: 'Pricing Studio' },
   { key: 'suppliers', label: 'Suppliers' },
   { key: 'inventory', label: 'Inventory / stock' },
   { key: 'sales', label: 'Sales entry (incoming payments)' },
@@ -26,6 +27,7 @@ export const PATH_MODULE_MAP = [
   { prefix: '/orders', module: 'pi' },
   { prefix: '/indents', module: 'indents' },
   { prefix: '/trims', module: 'trims' },
+  { prefix: '/pricing', module: 'pricing' },
   { prefix: '/suppliers', module: 'suppliers' },
   { prefix: '/inventory', module: 'inventory' },
   { prefix: '/sales', module: 'sales' },
@@ -78,6 +80,7 @@ export const getHomePath = (user) => {
 /** Modules implicitly granted when another module is assigned. */
 const IMPLIED_MODULES = {
   trims: ['indents'],
+  pricing: ['trims', 'buyer_pos'],
 };
 
 export const isAdminUser = (user) => Boolean(user?.is_admin || user?.role === 'ADMIN');

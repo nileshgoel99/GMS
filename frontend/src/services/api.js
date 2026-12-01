@@ -142,6 +142,14 @@ export const ordersAPI = {
 
   // Trims Library
   getTrimsMaster: (params) => api.get('/orders/trims-master/', { params }),
+
+  getPricingSheets: (params) => api.get('/orders/pricing-sheets/', { params }),
+  getPricingSheet: (id) => api.get(`/orders/pricing-sheets/${id}/`),
+  createPricingSheet: (data) => api.post('/orders/pricing-sheets/', data),
+  updatePricingSheet: (id, data) => api.put(`/orders/pricing-sheets/${id}/`, data),
+  deletePricingSheet: (id) => api.delete(`/orders/pricing-sheets/${id}/`),
+  getPricingStyleNames: () => api.get('/orders/pricing-sheets/style-names/'),
+  getPricingCompanyNames: () => api.get('/orders/pricing-sheets/company-names/'),
   getTrimOrderHistory: (id) => api.get(`/orders/trims-master/${id}/order-history/`),
   createTrim: (data) => api.post('/orders/trims-master/', data),
   updateTrim: (id, data) => api.patch(`/orders/trims-master/${id}/`, data),
@@ -196,6 +204,7 @@ export const procurementAPI = {
   getStatistics: () => api.get('/procurement/po/statistics/'),
   getPayablesDueSummary: () => api.get('/procurement/po/payment-due-summary/'),
   getNextPoNumber: () => api.get('/procurement/po/next-po-number/'),
+  sendDeliveryReminder: (id) => api.post(`/procurement/po/${id}/send-reminder/`),
   
   getReceipts: (params) => api.get('/procurement/receipts/', { params }),
   createReceipt: (data) => api.post('/procurement/receipts/', data),
@@ -209,7 +218,9 @@ export const purchaseBillAPI = {
   delete: (id) => api.delete(`/procurement/bills/${id}/`),
   getNextRef: () => api.get('/procurement/bills/next-ref/'),
   getPayablesDueSummary: () => api.get('/procurement/bills/payment-due-summary/'),
-  prefillFromPo: (poId) => api.get('/procurement/bills/prefill-from-po/', { params: { po_id: poId } }),
+  prefillFromPo: (poIds) => api.get('/procurement/bills/prefill-from-po/', {
+    params: { po_ids: (Array.isArray(poIds) ? poIds : [poIds]).filter(Boolean).join(',') },
+  }),
   uploadDocument: (billId, formData) => api.post(`/procurement/bills/${billId}/upload-document/`, formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
   }),

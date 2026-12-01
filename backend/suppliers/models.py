@@ -40,6 +40,12 @@ class Supplier(models.Model):
         help_text='Preferred invoicing currency for international suppliers (e.g. USD, EUR)',
     )
 
+    payment_terms = models.CharField(
+        max_length=500,
+        blank=True,
+        default='',
+        help_text='Payment terms fixed for this supplier, reused on purchase bills',
+    )
     notes = models.TextField(blank=True, default='')
     supplies_in = models.JSONField(
         default=list,

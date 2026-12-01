@@ -93,7 +93,7 @@ const chipRowStyle = (theme, index) => {
   };
 };
 
-const SectionCard = ({ title, subtitle, children, accent, headerIcon }) => {
+const SectionCard = ({ title, subtitle, children, accent, headerIcon, textured = false }) => {
   const theme = useTheme();
   const accentColor = theme.palette[accent]?.main || theme.palette.primary.main;
   return (
@@ -107,6 +107,14 @@ const SectionCard = ({ title, subtitle, children, accent, headerIcon }) => {
         border: '1px solid',
         borderColor: 'divider',
         bgcolor: 'background.paper',
+        ...(textured && {
+          backgroundImage: `
+            radial-gradient(ellipse 90% 70% at 100% 0%, ${alpha(accentColor, 0.16)}, transparent 56%),
+            repeating-linear-gradient(-12deg, ${alpha(accentColor, 0.08)} 0 1px, transparent 1px 8px),
+            radial-gradient(circle at 1px 1px, ${alpha(accentColor, 0.2)} 1px, transparent 0)
+          `,
+          backgroundSize: 'auto, auto, 16px 16px',
+        }),
         boxShadow: theme.shadows[1],
         transition: 'box-shadow 0.2s ease',
         '&:hover': {
@@ -537,10 +545,11 @@ const Dashboard = () => {
             <Grid item xs={12} sm={6}>
               <StatCard
                 accent="info"
-                title="POs due to receive"
+                title="POs incoming this month"
                 value={stats.procurement.pos_due_to_receive?.count || 0}
-                subtitle={`Expected in ${stats.procurement.current_month || 'this month'}`}
+                subtitle={`Deliveries in ${stats.procurement.current_month || 'this month'}`}
                 icon={<LocalShipping sx={{ fontSize: 24 }} />}
+                textured
                 onClick={() => setDueToReceiveOpen(true)}
               />
             </Grid>
@@ -608,8 +617,8 @@ const Dashboard = () => {
             ) : null}
             {showProcurement ? (
               <Grid item xs={12} md={6}>
-                <SectionCard title="Supplier POs due to receive" subtitle={`Expected deliveries in ${stats.procurement.current_month || 'this month'}`} accent="info" headerIcon={<LocalShipping sx={{ fontSize: 22 }} />}>
-                  <Box component="button" type="button" onClick={() => setDueToReceiveOpen(true)} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, py: 1.5, px: 1.75, width: '100%', textAlign: 'left', borderRadius: '10px', bgcolor: alpha(theme.palette.info.main, 0.07), border: `1px solid ${alpha(theme.palette.info.main, 0.22)}`, cursor: 'pointer', font: 'inherit', fontFamily: 'inherit', transition: 'transform 0.15s ease, box-shadow 0.15s ease', '&:hover': { transform: 'translateY(-1px)', boxShadow: '0 4px 12px rgba(0,0,0,0.06)' }, '&:focus-visible': { outline: `2px solid ${theme.palette.info.main}`, outlineOffset: 2 } }}>
+                <SectionCard title="POs incoming this month" subtitle={`Week-wise deliveries in ${stats.procurement.current_month || 'this month'}`} accent="info" headerIcon={<LocalShipping sx={{ fontSize: 22 }} />} textured>
+                  <Box component="button" type="button" onClick={() => setDueToReceiveOpen(true)} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, py: 1.5, px: 1.75, width: '100%', textAlign: 'left', borderRadius: '10px', bgcolor: alpha('#fff', 0.55), backgroundImage: `repeating-linear-gradient(-12deg, ${alpha(theme.palette.info.main, 0.09)} 0 1px, transparent 1px 8px), radial-gradient(circle at 1px 1px, ${alpha(theme.palette.info.main, 0.28)} 1px, transparent 0)`, backgroundSize: 'auto, 14px 14px', border: `1px solid ${alpha(theme.palette.info.main, 0.22)}`, cursor: 'pointer', font: 'inherit', fontFamily: 'inherit', transition: 'transform 0.15s ease, box-shadow 0.15s ease', '&:hover': { transform: 'translateY(-1px)', boxShadow: '0 4px 12px rgba(0,0,0,0.06)' }, '&:focus-visible': { outline: `2px solid ${theme.palette.info.main}`, outlineOffset: 2 } }}>
                     <Stack direction="row" spacing={2} alignItems="center" sx={{ flex: 1, minWidth: 0 }}>
                       <Box sx={{ width: 56, height: 56, borderRadius: '12px', display: 'grid', placeItems: 'center', flexShrink: 0, bgcolor: alpha(theme.palette.info.main, 0.12), border: `1px solid ${alpha(theme.palette.info.main, 0.35)}`, color: 'info.dark' }}>
                         <LocalShipping sx={{ fontSize: 30 }} />
@@ -619,7 +628,7 @@ const Dashboard = () => {
                           {stats.procurement.pos_due_to_receive?.count || 0}
                         </Typography>
                         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, fontWeight: 400 }}>
-                          supplier PO(s) expected for delivery this month
+                          supplier PO(s) incoming this month
                         </Typography>
                       </Box>
                     </Stack>
@@ -682,7 +691,29 @@ const Dashboard = () => {
       {showProcurement ? (
         <>
           <PurchaseOrdersModal open={purchaseOrdersOpen} onClose={() => setPurchaseOrdersOpen(false)} totalCount={stats.procurement.total_pos || 0} />
-          <PosDueToReceiveModal open={dueToReceiveOpen} onClose={() => setDueToReceiveOpen(false)} monthLabel={stats.procurement.current_month} summary={stats.procurement.pos_due_to_receive} items={stats.procurement.pos_due_to_receive?.items || []} />
+          <PosDueToReceiveModal
+            open={dueToReceiveOpen}
+            onClose={() => setDueToReceiveOpen(false)}
+            monthLabel={stats.procurement.current_month}
+            summary={stats.procurement.pos_due_to_receive}
+            items={stats.procurement.pos_due_to_receive?.items || []}
+            onReminderSent={(updated) => {
+              setStats((prev) => {
+                const block = prev.procurement?.pos_due_to_receive;
+                if (!block?.items) return prev;
+                return {
+                  ...prev,
+                  procurement: {
+                    ...prev.procurement,
+                    pos_due_to_receive: {
+                      ...block,
+                      items: block.items.map((row) => (row.id === updated.id ? { ...row, ...updated } : row)),
+                    },
+                  },
+                };
+              });
+            }}
+          />
         </>
       ) : null}
     </Box>

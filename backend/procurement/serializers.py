@@ -12,6 +12,11 @@ from .po_numbering import next_supplier_po_number
 from .bill_numbering import next_purchase_bill_ref
 from .payment_due import compute_payment_due_date, compute_bill_due_date, parse_payment_days
 from .stock_receive import post_purchase_bill_to_stock, reverse_purchase_bill_stock
+from .supplier_terms import (
+    ensure_same_supplier,
+    fixed_supplier_payment_terms,
+    remember_supplier_payment_terms,
+)
 from inventory.models import InventoryLog
 from inventory.serializers import InventoryItemListSerializer
 
@@ -37,6 +42,8 @@ def _sync_supplier_fields(validated_data):
         validated_data['vendor_phone'] = supplier.phone
     if supplier.contact_person and not validated_data.get('attention'):
         validated_data['attention'] = supplier.contact_person
+    if not (validated_data.get('payment_terms') or '').strip() and (supplier.payment_terms or '').strip():
+        validated_data['payment_terms'] = supplier.payment_terms.strip()
     return validated_data
 
 
@@ -188,6 +195,7 @@ class PurchaseOrderSerializer(serializers.ModelSerializer):
         if pi_ids is not None:
             _apply_reference_pis(po, pi_ids)
         po.recalculate_totals()
+        remember_supplier_payment_terms(po.supplier, po.payment_terms)
         return po
 
     def update(self, instance, validated_data):
@@ -217,6 +225,7 @@ class PurchaseOrderSerializer(serializers.ModelSerializer):
         if pi_ids is not None:
             _apply_reference_pis(instance, pi_ids)
         instance.recalculate_totals()
+        remember_supplier_payment_terms(instance.supplier, instance.payment_terms)
         return instance
 
 
@@ -234,6 +243,7 @@ class PurchaseOrderListSerializer(serializers.ModelSerializer):
             'order_date', 'expected_delivery_date', 'payment_due_date', 'payment_terms',
             'transport_paid_by', 'status', 'subtotal', 'total_amount', 'reference_number',
             'pi', 'pi_number', 'buyer_po', 'buyer_po_number',
+            'vendor_email', 'reminder_count', 'last_reminder_at',
             'created_by_name', 'items_count', 'created_at',
         ]
 
@@ -328,17 +338,27 @@ class POReceiptSerializer(serializers.ModelSerializer):
 
 class PurchaseBillLineSerializer(serializers.ModelSerializer):
     trim_name = serializers.CharField(source='trim.name', read_only=True)
+    po_number = serializers.SerializerMethodField()
     quantity_ordered = serializers.SerializerMethodField()
     quantity_received_previous = serializers.SerializerMethodField()
 
     class Meta:
         model = PurchaseBillLine
         fields = [
-            'id', 'bill', 'po_item', 'serial_no', 'trim', 'trim_name', 'particulars', 'hsn_code',
+            'id', 'bill', 'po_item', 'po_number', 'serial_no', 'trim', 'trim_name', 'particulars', 'hsn_code',
             'quantity_billed', 'quantity_ordered', 'quantity_received_previous',
             'unit', 'unit_price', 'total_price',
         ]
-        read_only_fields = ('bill', 'total_price', 'quantity_ordered', 'quantity_received_previous', 'trim_name')
+        read_only_fields = (
+            'bill', 'total_price', 'quantity_ordered', 'quantity_received_previous',
+            'trim_name', 'po_number',
+        )
+
+    def get_po_number(self, obj):
+        po_item = obj.po_item
+        if po_item is not None and po_item.po_id:
+            return po_item.po.po_number
+        return ''
 
     def get_quantity_ordered(self, obj):
         if obj.po_item_id:
@@ -359,7 +379,10 @@ class PurchaseBillLineSerializer(serializers.ModelSerializer):
 
 def _clean_bill_line_data(item_data):
     item_data = {**item_data}
-    for key in ('quantity_ordered', 'quantity_received_previous', 'trim_name', 'total_price', 'id', 'bill'):
+    for key in (
+        'quantity_ordered', 'quantity_received_previous', 'trim_name', 'po_number', 'po_id',
+        'total_price', 'id', 'bill',
+    ):
         item_data.pop(key, None)
     return item_data
 
@@ -440,12 +463,24 @@ class PurchaseBillDocumentSerializer(serializers.ModelSerializer):
         return obj.file.name.rsplit('/', 1)[-1]
 
 
+def _apply_bill_purchase_orders(bill, pos):
+    if pos is None:
+        return
+    pos = list(pos)
+    bill.purchase_orders.set(pos)
+    primary_id = pos[0].id if pos else None
+    if bill.purchase_order_id != primary_id:
+        bill.purchase_order_id = primary_id
+        bill.save(update_fields=['purchase_order', 'updated_at'])
+
+
 class PurchaseBillSerializer(serializers.ModelSerializer):
     items = PurchaseBillLineSerializer(many=True, required=False)
     documents = PurchaseBillDocumentSerializer(many=True, read_only=True)
     created_by_name = serializers.CharField(source='created_by.username', read_only=True)
     supplier_name_display = serializers.CharField(source='supplier.name', read_only=True)
-    po_number = serializers.CharField(source='purchase_order.po_number', read_only=True)
+    po_number = serializers.SerializerMethodField()
+    linked_pos = serializers.SerializerMethodField()
     balance_due = serializers.SerializerMethodField()
     payment_due_date = serializers.SerializerMethodField()
 
@@ -457,6 +492,21 @@ class PurchaseBillSerializer(serializers.ModelSerializer):
             'subtotal', 'cgst_amount', 'sgst_amount', 'igst_amount', 'round_off', 'total_amount',
         )
 
+    def get_po_number(self, obj):
+        return ', '.join(po.po_number for po in obj.linked_pos() if po.po_number)
+
+    def get_linked_pos(self, obj):
+        return [
+            {
+                'id': po.id,
+                'po_number': po.po_number,
+                'vendor_name': po.vendor_name,
+                'supplier': po.supplier_id,
+                'payment_terms': (po.payment_terms or '').strip(),
+            }
+            for po in obj.linked_pos()
+        ]
+
     def get_balance_due(self, obj):
         return str(obj.balance_due)
 
@@ -465,10 +515,32 @@ class PurchaseBillSerializer(serializers.ModelSerializer):
         return due.isoformat() if due else None
 
     def validate(self, attrs):
+        if 'purchase_orders' not in attrs:
+            return attrs
+        pos = list(attrs.get('purchase_orders') or [])
+        ensure_same_supplier(pos)
+        if pos:
+            primary = pos[0]
+            current = attrs.get('purchase_order')
+            current_id = getattr(current, 'id', current)
+            if current_id not in {po.id for po in pos}:
+                attrs['purchase_order'] = primary
+            if not attrs.get('supplier') and primary.supplier_id:
+                attrs['supplier'] = primary.supplier
+            if not (attrs.get('supplier_name') or '').strip():
+                attrs['supplier_name'] = primary.vendor_name
+        else:
+            attrs['purchase_order'] = None
+        if not (attrs.get('payment_terms') or '').strip():
+            supplier = attrs.get('supplier')
+            if supplier is not None and not hasattr(supplier, 'payment_terms'):
+                supplier = Supplier.objects.filter(pk=supplier).first()
+            attrs['payment_terms'] = fixed_supplier_payment_terms(supplier, pos)
         return attrs
 
     def create(self, validated_data):
         items_data = validated_data.pop('items', [])
+        pos = validated_data.pop('purchase_orders', None)
         supplier = validated_data.get('supplier')
         if supplier and not validated_data.get('supplier_name'):
             validated_data['supplier_name'] = supplier.name if hasattr(supplier, 'name') else str(supplier)
@@ -478,6 +550,10 @@ class PurchaseBillSerializer(serializers.ModelSerializer):
         if validated_data.get('status') not in ('DRAFT', 'CANCELLED'):
             validated_data['status'] = 'OPEN'
         bill = PurchaseBill.objects.create(**validated_data)
+        if pos is not None:
+            _apply_bill_purchase_orders(bill, pos)
+        elif bill.purchase_order_id:
+            bill.purchase_orders.add(bill.purchase_order_id)
         for idx, item_data in enumerate(items_data, start=1):
             item_data = _clean_bill_line_data(item_data)
             if not item_data.get('serial_no'):
@@ -488,10 +564,12 @@ class PurchaseBillSerializer(serializers.ModelSerializer):
             bill.sync_payment_status()
         if _should_post_bill_stock(bill):
             post_purchase_bill_to_stock(bill, self.context['request'].user)
+        remember_supplier_payment_terms(bill.supplier, bill.payment_terms)
         return bill
 
     def update(self, instance, validated_data):
         items_data = validated_data.pop('items', None)
+        pos = validated_data.pop('purchase_orders', None)
         supplier = validated_data.get('supplier', instance.supplier)
         if supplier and not validated_data.get('supplier_name'):
             validated_data['supplier_name'] = supplier.name if hasattr(supplier, 'name') else instance.supplier_name
@@ -505,6 +583,8 @@ class PurchaseBillSerializer(serializers.ModelSerializer):
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         instance.save()
+        if pos is not None:
+            _apply_bill_purchase_orders(instance, pos)
 
         if items_data is not None:
             instance.items.all().delete()
@@ -519,12 +599,13 @@ class PurchaseBillSerializer(serializers.ModelSerializer):
             instance.sync_payment_status()
         if _should_post_bill_stock(instance):
             post_purchase_bill_to_stock(instance, self.context['request'].user)
+        remember_supplier_payment_terms(instance.supplier, instance.payment_terms)
         return instance
 
 
 class PurchaseBillListSerializer(serializers.ModelSerializer):
     created_by_name = serializers.CharField(source='created_by.username', read_only=True)
-    po_number = serializers.CharField(source='purchase_order.po_number', read_only=True)
+    po_number = serializers.SerializerMethodField()
     balance_due = serializers.SerializerMethodField()
     payment_due_date = serializers.SerializerMethodField()
     items_count = serializers.SerializerMethodField()
@@ -538,6 +619,9 @@ class PurchaseBillListSerializer(serializers.ModelSerializer):
             'subtotal', 'total_amount', 'amount_paid', 'balance_due',
             'created_by_name', 'items_count', 'created_at',
         ]
+
+    def get_po_number(self, obj):
+        return ', '.join(po.po_number for po in obj.linked_pos() if po.po_number)
 
     def get_balance_due(self, obj):
         return str(obj.balance_due)

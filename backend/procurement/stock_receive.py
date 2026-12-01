@@ -134,8 +134,8 @@ def reverse_purchase_bill_stock(bill):
 
     logs.delete()
 
-    if bill.purchase_order_id:
-        bill.purchase_order.update_status()
+    for po in bill.linked_pos():
+        po.update_status()
 
 
 @transaction.atomic
@@ -183,5 +183,5 @@ def post_purchase_bill_to_stock(bill, user):
             po_item.quantity_received = (po_item.quantity_received or Decimal('0')) + qty
             po_item.save(update_fields=['quantity_received', 'updated_at'])
 
-    if bill.purchase_order_id:
-        bill.purchase_order.update_status()
+    for po in bill.linked_pos():
+        po.update_status()

@@ -22,6 +22,7 @@ MODULE_ROUTE_RULES = [
     (re.compile(r'^/api/orders/sales/'), 'sales'),
     (re.compile(r'^/api/orders/pi/'), 'pi'),
     (re.compile(r'^/api/orders/trims-master/'), 'trims'),
+    (re.compile(r'^/api/orders/pricing-sheets/'), 'pricing'),
 ]
 
 

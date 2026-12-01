@@ -1,6 +1,7 @@
 from django.db import models
 from django.contrib.auth.models import User
 from django.core.validators import MinValueValidator
+from django.utils import timezone
 
 
 class ProformaInvoice(models.Model):
@@ -587,4 +588,97 @@ class SalesEntryLine(models.Model):
 
     def __str__(self):
         return f"{self.sales_entry.internal_ref} — {self.item_name or 'Line'}"
+
+
+class PricingStyleName(models.Model):
+    """Style names already used in Pricing Studio, offered again on the next sheet."""
+
+    name = models.CharField(max_length=300)
+    name_key = models.CharField(max_length=300, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
+class PricingSheet(models.Model):
+    """Costing for one company, across one or more garment styles."""
+
+    customer = models.ForeignKey(
+        'customers.Customer',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='pricing_sheets',
+    )
+    company_name = models.CharField(max_length=255, blank=True, default='')
+    priced_on = models.DateField(default=timezone.localdate)
+    status = models.CharField(
+        max_length=10,
+        default='saved',
+        choices=[('draft', 'Draft'), ('saved', 'Saved')],
+    )
+    notes = models.TextField(blank=True, default='')
+    created_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, related_name='pricing_sheets',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at']
+
+    def __str__(self):
+        return self.company_name or f'Pricing sheet {self.pk}'
+
+
+class PricingStyle(models.Model):
+    sheet = models.ForeignKey(PricingSheet, on_delete=models.CASCADE, related_name='styles')
+    style_name = models.CharField(max_length=300, blank=True, default='')
+    sort_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ['sort_order', 'id']
+
+    def __str__(self):
+        return self.style_name
+
+
+class PricingCategory(models.Model):
+    style = models.ForeignKey(PricingStyle, on_delete=models.CASCADE, related_name='categories')
+    name = models.CharField(max_length=120)
+    sort_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ['sort_order', 'id']
+
+    def __str__(self):
+        return self.name
+
+
+class PricingLine(models.Model):
+    category = models.ForeignKey(PricingCategory, on_delete=models.CASCADE, related_name='lines')
+    trim = models.ForeignKey(
+        TrimMaster, on_delete=models.SET_NULL, null=True, blank=True, related_name='pricing_lines',
+    )
+    item_name = models.CharField(max_length=500, blank=True, default='')
+    color = models.CharField(max_length=120, blank=True, default='')
+    gsm = models.CharField(max_length=40, blank=True, default='')
+    roll_width = models.CharField(max_length=40, blank=True, default='')
+    layer = models.CharField(max_length=20, blank=True, default='')
+    quantity = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+    rate = models.DecimalField(max_digits=14, decimal_places=4, default=0)
+    unit = models.CharField(max_length=80, blank=True, default='')
+    property_values = models.JSONField(default=dict, blank=True)
+    cost = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    sort_order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ['sort_order', 'id']
+
+    def __str__(self):
+        return self.item_name
 

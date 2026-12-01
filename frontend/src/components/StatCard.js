@@ -5,7 +5,7 @@ import { alpha } from '@mui/material/styles';
 
 const ACCENTS = ['primary', 'success', 'warning', 'info', 'secondary', 'error'];
 
-const StatCard = ({ title, value, subtitle, icon, accent = 'primary', onClick }) => {
+const StatCard = ({ title, value, subtitle, icon, accent = 'primary', onClick, textured = false }) => {
   const key = ACCENTS.includes(accent) ? accent : 'primary';
   const clickable = Boolean(onClick);
 
@@ -21,6 +21,14 @@ const StatCard = ({ title, value, subtitle, icon, accent = 'primary', onClick })
         border: '1px solid',
         borderColor: 'divider',
         bgcolor: 'background.paper',
+        ...(textured && {
+          backgroundImage: (theme) => `
+            radial-gradient(ellipse 85% 80% at 100% 0%, ${alpha(theme.palette[key].main, 0.2)}, transparent 58%),
+            repeating-linear-gradient(-12deg, ${alpha(theme.palette[key].dark, 0.07)} 0 1px, transparent 1px 8px),
+            radial-gradient(circle at 1px 1px, ${alpha(theme.palette[key].main, 0.28)} 1px, transparent 0)
+          `,
+          backgroundSize: 'auto, auto, 14px 14px',
+        }),
         boxShadow: (theme) => theme.shadows[1],
         transition: 'box-shadow 0.2s ease, transform 0.15s ease',
         cursor: clickable ? 'pointer' : 'default',

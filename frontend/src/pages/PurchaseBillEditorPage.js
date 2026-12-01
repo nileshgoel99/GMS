@@ -43,6 +43,7 @@ const fmtQty = (v) => {
 const catalogSearchText = (row) => {
   const parsed = parseParticulars(row.particulars);
   return [
+    row.po_number,
     row.trim_name,
     parsed.name,
     row.particulars,
@@ -60,7 +61,8 @@ const catalogOptionLabel = (row) => {
     (parseFloat(row.quantity_ordered) || 0) - (parseFloat(row.quantity_received_previous) || 0),
   );
   const pendingLabel = pending > 0 ? ` · pending ${fmtQty(pending)}` : '';
-  return props ? `${name} — ${props}${pendingLabel}` : `${name}${pendingLabel}`;
+  const poBit = row.po_number ? `${row.po_number} · ` : '';
+  return props ? `${poBit}${name} — ${props}${pendingLabel}` : `${poBit}${name}${pendingLabel}`;
 };
 
 const headCellSx = {
@@ -102,6 +104,7 @@ const initForm = () => ({
   supplier: null,
   supplier_name: '',
   purchase_order: null,
+  purchase_orders: [],
   po_number: '',
   bill_date: todayIso(),
   received_date: todayIso(),
@@ -180,9 +183,14 @@ export default function PurchaseBillEditorPage() {
           const billRes = await purchaseBillAPI.getById(id);
           if (cancelled) return;
           const b = billRes.data;
+          const linked = b.linked_pos || [];
+          const poIds = (b.purchase_orders && b.purchase_orders.length)
+            ? b.purchase_orders
+            : (b.purchase_order ? [b.purchase_order] : []);
           setForm({
             ...b,
-            purchase_order: b.purchase_order,
+            purchase_order: poIds[0] || null,
+            purchase_orders: poIds,
             po_number: b.po_number || '',
             payment_terms: b.payment_terms || '',
             due_date: b.due_date || b.payment_due_date || '',
@@ -193,11 +201,23 @@ export default function PurchaseBillEditorPage() {
             igst_percent: String(b.igst_percent ?? 0),
             items: (b.items || []).map(mapLineFromApi),
           });
+          if (linked.length) {
+            setPos((prev) => {
+              const known = new Set(prev.map((p) => p.id));
+              return [...prev, ...linked.filter((p) => !known.has(p.id))];
+            });
+          }
           setDocuments(b.documents || []);
-          if (b.purchase_order) {
+          if (poIds.length) {
             try {
-              const pref = await purchaseBillAPI.prefillFromPo(b.purchase_order);
-              if (!cancelled) setPoCatalog((pref.data.items || []).map(mapLineFromApi));
+              const pref = await purchaseBillAPI.prefillFromPo(poIds);
+              if (!cancelled) {
+                setPoCatalog((pref.data.items || []).map(mapLineFromApi));
+                const savedTerms = String(pref.data.payment_terms || '').trim();
+                if (savedTerms && !String(b.payment_terms || '').trim()) {
+                  setForm((f) => syncDueDate(f, { payment_terms: savedTerms }));
+                }
+              }
             } catch (e) {
               console.error(e);
             }
@@ -212,53 +232,50 @@ export default function PurchaseBillEditorPage() {
     return () => { cancelled = true; };
   }, [id, isNew]);
 
-  const applyPoPrefill = useCallback(async (poId, selectedPo = null, { replaceItems = true } = {}) => {
+  const applyPoPrefill = useCallback(async (poIds, { replaceItems = false } = {}) => {
+    const ids = (Array.isArray(poIds) ? poIds : [poIds]).filter(Boolean);
+    if (!ids.length) return;
     setCatalogLoading(true);
     setFormError('');
     try {
-      const res = await purchaseBillAPI.prefillFromPo(poId);
+      const res = await purchaseBillAPI.prefillFromPo(ids);
       const d = res.data;
-      const paymentTerms = String(d.payment_terms || selectedPo?.payment_terms || '').trim();
+      const paymentTerms = String(d.payment_terms || '').trim();
       const catalog = (d.items || []).map(mapLineFromApi);
+      const selectedIds = d.purchase_orders || ids;
       setPoCatalog(catalog);
       setItemSearch('');
-      setForm((f) => syncDueDate(f, {
-        purchase_order: d.purchase_order,
-        po_number: d.po_number || '',
-        supplier: d.supplier,
-        supplier_name: d.supplier_name || '',
-        payment_terms: paymentTerms,
-        tax_mode: d.tax_mode || f.tax_mode,
-        cgst_percent: String(d.cgst_percent ?? f.cgst_percent),
-        sgst_percent: String(d.sgst_percent ?? f.sgst_percent),
-        igst_percent: String(d.igst_percent ?? f.igst_percent),
-        received_date: d.received_date || f.received_date,
-        // Keep bill empty — user searches and adds only received lines
-        ...(replaceItems ? { items: [] } : {}),
-      }));
-      setPos((prev) => {
-        if (prev.some((p) => p.id === d.purchase_order)) return prev;
-        return [
-          ...prev,
-          {
-            id: d.purchase_order,
-            po_number: d.po_number,
-            vendor_name: d.supplier_name,
-            payment_terms: paymentTerms,
-          },
-        ];
+      setForm((f) => {
+        const keep = new Set(catalog.map((row) => row.po_item));
+        const items = replaceItems
+          ? []
+          : f.items.filter((row) => !row.po_item || keep.has(row.po_item));
+        return syncDueDate(f, {
+          purchase_orders: selectedIds,
+          purchase_order: selectedIds[0] || null,
+          po_number: d.po_number || '',
+          supplier: d.supplier,
+          supplier_name: d.supplier_name || '',
+          payment_terms: paymentTerms || f.payment_terms,
+          tax_mode: d.tax_mode || f.tax_mode,
+          cgst_percent: String(d.cgst_percent ?? f.cgst_percent),
+          sgst_percent: String(d.sgst_percent ?? f.sgst_percent),
+          igst_percent: String(d.igst_percent ?? f.igst_percent),
+          received_date: d.received_date || f.received_date,
+          items,
+        });
       });
+      const linked = d.linked_pos || [];
+      if (linked.length) {
+        setPos((prev) => {
+          const known = new Map(prev.map((p) => [p.id, p]));
+          linked.forEach((p) => known.set(p.id, { ...known.get(p.id), ...p }));
+          return Array.from(known.values());
+        });
+      }
     } catch (e) {
       console.error(e);
       setFormError(formatApiError(e, 'Could not load Supplier PO details.'));
-      if (selectedPo?.payment_terms) {
-        setForm((f) => syncDueDate(f, {
-          purchase_order: selectedPo.id,
-          po_number: selectedPo.po_number || '',
-          supplier_name: selectedPo.vendor_name || f.supplier_name,
-          payment_terms: String(selectedPo.payment_terms || '').trim(),
-        }));
-      }
     } finally {
       setCatalogLoading(false);
     }
@@ -266,17 +283,30 @@ export default function PurchaseBillEditorPage() {
 
   useEffect(() => {
     if (!loading && isNew && poIdFromQuery) {
-      const matched = pos.find((p) => String(p.id) === String(poIdFromQuery));
-      applyPoPrefill(poIdFromQuery, matched || null);
+      applyPoPrefill(poIdFromQuery, { replaceItems: true });
     }
     // pos is read once when loading completes — do not re-run when pos updates after prefill
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, isNew, poIdFromQuery, applyPoPrefill]);
 
-  const selectedPo = useMemo(
-    () => pos.find((p) => p.id === form.purchase_order) || null,
-    [pos, form.purchase_order],
-  );
+  const selectedPos = useMemo(() => (
+    (form.purchase_orders || []).map((id) => (
+      pos.find((p) => p.id === id) || { id, po_number: `PO ${id}`, vendor_name: form.supplier_name || '' }
+    ))
+  ), [pos, form.purchase_orders, form.supplier_name]);
+
+  const poOptions = useMemo(() => {
+    if (!selectedPos.length) return pos;
+    const supplierId = selectedPos.find((p) => p.supplier)?.supplier;
+    const name = (selectedPos[0].vendor_name || form.supplier_name || '').trim().toLowerCase();
+    return pos.filter((p) => {
+      if (selectedPos.some((selected) => selected.id === p.id)) return true;
+      if (supplierId && p.supplier) return p.supplier === supplierId;
+      return (p.vendor_name || '').trim().toLowerCase() === name;
+    });
+  }, [pos, selectedPos, form.supplier_name]);
+
+  const hasLinkedPos = selectedPos.length > 0;
 
   const availableCatalog = useMemo(() => {
     const used = new Set(form.items.map((r) => r.po_item).filter(Boolean));
@@ -348,22 +378,32 @@ export default function PurchaseBillEditorPage() {
     setItemSearch('');
   };
 
-  const handlePoSelect = async (_, po) => {
-    if (!po) {
+  const handlePoSelect = async (_, nextPos) => {
+    const list = nextPos || [];
+    if (!list.length) {
       setPoCatalog([]);
       setItemSearch('');
-      setForm((f) => ({ ...f, purchase_order: null, po_number: '', items: [] }));
+      setForm((f) => ({
+        ...f,
+        purchase_order: null,
+        purchase_orders: [],
+        po_number: '',
+        items: f.items.filter((row) => !row.po_item),
+      }));
       return;
     }
-    // Prefill payment terms immediately from the PO option, then refresh from API
-    setForm((f) => syncDueDate(f, {
-      purchase_order: po.id,
-      po_number: po.po_number || '',
-      supplier_name: po.vendor_name || f.supplier_name,
-      payment_terms: String(po.payment_terms || '').trim() || f.payment_terms,
-      items: [],
-    }));
-    await applyPoPrefill(po.id, po, { replaceItems: true });
+    const supplierId = list.find((p) => p.supplier)?.supplier;
+    const name = (list.find((p) => p.vendor_name)?.vendor_name || '').trim().toLowerCase();
+    const mixed = list.some((p) => {
+      if (supplierId && p.supplier) return p.supplier !== supplierId;
+      if (!supplierId && name) return (p.vendor_name || '').trim().toLowerCase() !== name;
+      return false;
+    });
+    if (mixed) {
+      setFormError('Select supplier POs for the same supplier.');
+      return;
+    }
+    await applyPoPrefill(list.map((p) => p.id));
   };
 
   const handleSave = async () => {
@@ -389,7 +429,8 @@ export default function PurchaseBillEditorPage() {
         bill_number: form.bill_number.trim(),
         supplier: form.supplier,
         supplier_name: form.supplier_name,
-        purchase_order: form.purchase_order,
+        purchase_order: (form.purchase_orders || [])[0] || null,
+        purchase_orders: form.purchase_orders || [],
         bill_date: form.bill_date,
         received_date: form.bill_date || null,
         payment_terms: form.payment_terms,
@@ -481,14 +522,33 @@ export default function PurchaseBillEditorPage() {
           Supplier & PO
         </Typography>
         <Grid container spacing={1.5} sx={{ mb: 2 }}>
-          <Grid item xs={12} sm={6} md={4}>
+          <Grid item xs={12} md={6}>
             <Autocomplete
+              multiple
+              disableCloseOnSelect
               size="small"
-              options={pos}
-              value={selectedPo}
+              options={poOptions}
+              value={selectedPos}
               onChange={handlePoSelect}
+              isOptionEqualToValue={(option, value) => option.id === value.id}
               getOptionLabel={(o) => `${o.po_number} — ${o.vendor_name || ''}`}
-              renderInput={(params) => <TextField {...params} label="Link Supplier PO" sx={sxInput} />}
+              renderTags={(value, getTagProps) => value.map((option, index) => (
+                <Chip
+                  {...getTagProps({ index })}
+                  key={option.id}
+                  size="small"
+                  label={option.po_number}
+                  sx={{ fontWeight: 700, height: 22 }}
+                />
+              ))}
+              renderInput={(params) => (
+                <TextField
+                  {...params}
+                  label="Supplier POs"
+                  placeholder={selectedPos.length ? '' : 'Select one or more'}
+                  sx={sxInput}
+                />
+              )}
             />
           </Grid>
           <Grid item xs={12} sm={6} md={4}>
@@ -505,8 +565,8 @@ export default function PurchaseBillEditorPage() {
               placeholder="e.g. Net 30 days"
               helperText={
                 parsePaymentDays(form.payment_terms) != null
-                  ? `${parsePaymentDays(form.payment_terms)} days from bill date`
-                  : 'Copied from Supplier PO when linked'
+                  ? `${parsePaymentDays(form.payment_terms)} days from bill date · fixed for this supplier`
+                  : 'Filled from this supplier’s saved payment terms'
               }
               sx={sxInput}
             />
@@ -572,12 +632,12 @@ export default function PurchaseBillEditorPage() {
       <Paper elevation={0} sx={{ ...sectionPaperSxByIndex(1), mt: 2 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5, gap: 1, flexWrap: 'wrap' }}>
           <Typography sx={{ ...sectionLabelSx, fontSize: '0.75rem' }}>Line Items</Typography>
-          {!form.purchase_order && (
+          {!hasLinkedPos && (
             <Button size="small" startIcon={<Add />} onClick={addLine} sx={{ textTransform: 'none', fontWeight: 700 }}>
               Add Line
             </Button>
           )}
-          {form.purchase_order && availableCatalog.length > 0 && (
+          {hasLinkedPos && availableCatalog.length > 0 && (
             <Button
               size="small"
               onClick={loadAllRemaining}
@@ -588,7 +648,7 @@ export default function PurchaseBillEditorPage() {
           )}
         </Box>
 
-        {form.purchase_order && (
+        {hasLinkedPos && (
           <Box sx={{ mb: 1.5 }}>
             <Autocomplete
               size="small"
@@ -619,7 +679,12 @@ export default function PurchaseBillEditorPage() {
                 return (
                   <Box component="li" {...props} key={option.po_item} sx={{ alignItems: 'flex-start !important', py: 1 }}>
                     <Box sx={{ flex: 1, minWidth: 0 }}>
-                      <Typography sx={{ fontWeight: 700, fontSize: '0.84rem', lineHeight: 1.3 }}>{name}</Typography>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+                        <Typography sx={{ fontWeight: 700, fontSize: '0.84rem', lineHeight: 1.3 }}>{name}</Typography>
+                        {option.po_number && (
+                          <Chip label={option.po_number} size="small" sx={{ height: 18, fontSize: '0.62rem', fontWeight: 700 }} />
+                        )}
+                      </Box>
                       {propsLines.length > 0 && (
                         <Typography sx={{ fontSize: '0.72rem', color: slate[600], mt: 0.25, lineHeight: 1.4 }}>
                           {propsLines.join(' · ')}
@@ -691,9 +756,9 @@ export default function PurchaseBillEditorPage() {
                 <TableRow>
                   <TableCell colSpan={8} sx={{ py: 3, textAlign: 'center' }}>
                     <Typography sx={{ fontSize: '0.85rem', color: slate[500] }}>
-                      {form.purchase_order
+                      {hasLinkedPos
                         ? 'No lines yet — search above and pick the items you received.'
-                        : 'Link a Supplier PO, then search and add received items.'}
+                        : 'Link supplier POs, then search and add received items.'}
                     </Typography>
                   </TableCell>
                 </TableRow>
@@ -714,6 +779,11 @@ export default function PurchaseBillEditorPage() {
                       {row.serial_no || idx + 1}
                     </TableCell>
                     <TableCell sx={{ ...bodyCellSx, width: 220, maxWidth: 220 }}>
+                      {row.po_number && (
+                        <Typography sx={{ fontSize: '0.65rem', fontWeight: 800, color: slate[500], letterSpacing: '0.04em' }}>
+                          {row.po_number}
+                        </Typography>
+                      )}
                       {fromPo || row.trim || row.particulars?.trim() ? (
                         <BillLineParticulars row={row} />
                       ) : (
