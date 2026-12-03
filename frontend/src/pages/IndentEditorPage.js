@@ -989,6 +989,18 @@ const buildSizeTable = (piLines) => {
   return { sizes: sortGarmentSizes(allSizes), rows };
 };
 
+const lineHasZipper = (map, lineId) => Object.prototype.hasOwnProperty.call(map || {}, String(lineId));
+
+const zipperSizesFromApi = (value) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const perLine = {};
+  Object.entries(value).forEach(([lineId, sizes]) => {
+    if (!sizes || typeof sizes !== 'object' || Array.isArray(sizes)) return;
+    perLine[String(lineId)] = sizes;
+  });
+  return perLine;
+};
+
 // ── Table cell sx ─────────────────────────────────────────────────────────────
 const indentCellSx = {
   border: `1px solid ${INDENT_PRINT.border}`,
@@ -1021,7 +1033,10 @@ const indentSectionLabelSx = {
 };
 
 // ── Printed Indent Document ───────────────────────────────────────────────────
-function IndentDocument({ pi, indent, fabricLines, trimLines, company, selectedLines, suppliers = [], trimsList = [] }) {
+function IndentDocument({
+  pi, indent, fabricLines, trimLines, company, selectedLines, suppliers = [], trimsList = [],
+  zipperSizes = {},
+}) {
   const piLines = selectedLines || pi?.lines || [];
   const colorQty = buildColorQty(piLines);
   const colors = Object.keys(colorQty);
@@ -1375,18 +1390,32 @@ function IndentDocument({ pi, indent, fabricLines, trimLines, company, selectedL
                   if (!normalizedSize) return;
                   sizeMap[normalizedSize] = (sizeMap[normalizedSize] || 0) + (parseInt(qty, 10) || 0);
                 });
+                const zipper = zipperSizes[String(line.id)];
                 return (
-                  <Box component="tr" key={li} sx={{ bgcolor: li % 2 ? INDENT_PRINT.soft : INDENT_PRINT.white }}>
-                    <Box component="td" sx={{ ...indentCellSx, fontWeight: 700 }}>{line.color}</Box>
-                    {sizes.map((s) => (
-                      <Box component="td" key={s} sx={{ ...indentCellSx, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
-                        {sizeMap[s] || ''}
+                  <React.Fragment key={line.id || li}>
+                    <Box component="tr" sx={{ bgcolor: li % 2 ? INDENT_PRINT.soft : INDENT_PRINT.white }}>
+                      <Box component="td" sx={{ ...indentCellSx, fontWeight: 700, borderBottom: zipper ? `1px solid ${INDENT_PRINT.border}` : `2px solid ${INDENT_PRINT.navy}` }}>{line.color}</Box>
+                      {sizes.map((s) => (
+                        <Box component="td" key={s} sx={{ ...indentCellSx, textAlign: 'center', fontVariantNumeric: 'tabular-nums', borderBottom: zipper ? `1px solid ${INDENT_PRINT.border}` : `2px solid ${INDENT_PRINT.navy}` }}>
+                          {sizeMap[s] || ''}
+                        </Box>
+                      ))}
+                      <Box component="td" sx={{ ...indentCellSx, textAlign: 'center', fontWeight: 800, fontVariantNumeric: 'tabular-nums', borderBottom: zipper ? `1px solid ${INDENT_PRINT.border}` : `2px solid ${INDENT_PRINT.navy}` }}>
+                        {line.quantity_pcs}
                       </Box>
-                    ))}
-                    <Box component="td" sx={{ ...indentCellSx, textAlign: 'center', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
-                      {line.quantity_pcs}
                     </Box>
-                  </Box>
+                    {zipper && (
+                      <Box component="tr" sx={{ bgcolor: li % 2 ? INDENT_PRINT.soft : INDENT_PRINT.white }}>
+                        <Box component="td" sx={{ ...indentCellSx, fontWeight: 800, color: INDENT_PRINT.muted, borderBottom: `2px solid ${INDENT_PRINT.navy}` }}>Zipper</Box>
+                        {sizes.map((s) => (
+                          <Box component="td" key={s} sx={{ ...indentCellSx, textAlign: 'center', fontWeight: 700, fontVariantNumeric: 'tabular-nums', borderBottom: `2px solid ${INDENT_PRINT.navy}` }}>
+                            {zipper[s] || ''}
+                          </Box>
+                        ))}
+                        <Box component="td" sx={{ ...indentCellSx, borderBottom: `2px solid ${INDENT_PRINT.navy}` }} />
+                      </Box>
+                    )}
+                  </React.Fragment>
                 );
               })}
             </Box>
@@ -1588,6 +1617,7 @@ export default function IndentEditorPage() {
   const [trimModalTargetRow, setTrimModalTargetRow] = useState(null);
   const [trimModalInitialName, setTrimModalInitialName] = useState('');
   const [sizeBreakdownOpen, setSizeBreakdownOpen] = useState(true);
+  const [zipperSizes, setZipperSizes] = useState({});
   const [saveNotice, setSaveNotice] = useState('');
   const [addPropRow, setAddPropRow] = useState(null);
   const [newPropName, setNewPropName] = useState('');
@@ -1605,10 +1635,11 @@ export default function IndentEditorPage() {
     selectedLineIds,
     fabricLines,
     trimLines,
+    zipperSizes,
     piId: pi?.id ?? null,
   }), [
     indentNumber, indentDate, status, preparedBy, receivedBy, approvedBy, notes,
-    selectedLineIds, fabricLines, trimLines, pi?.id,
+    selectedLineIds, fabricLines, trimLines, zipperSizes, pi?.id,
   ]);
   const { markSaved } = useUnsavedDraft(draft);
   useMarkSavedWhenReady(markSaved, { ready: !loading, loadKey: id });
@@ -1620,6 +1651,7 @@ export default function IndentEditorPage() {
     setReceivedBy('');
     setApprovedBy('');
     setNotes('');
+    setZipperSizes({});
     setAutoFilled(false);
     setTrimPrefillNote('');
     trimsEditedRef.current = false;
@@ -1868,6 +1900,7 @@ export default function IndentEditorPage() {
           setReceivedBy(data.received_by || '');
           setApprovedBy(data.approved_by || '');
           setNotes(data.notes || '');
+          setZipperSizes(zipperSizesFromApi(data.zipper_sizes));
           setFabricLines(
             data.fabric_lines?.length
               ? data.fabric_lines.map((r) => enrichFabricRowGsm({
@@ -2244,6 +2277,20 @@ export default function IndentEditorPage() {
         received_by: receivedBy,
         approved_by: approvedBy,
         notes,
+        include_zipper_size: sizeTable.rows.some((row) => lineHasZipper(zipperSizes, row.id)),
+        zipper_sizes: Object.fromEntries(
+          sizeTable.rows
+            .filter((row) => lineHasZipper(zipperSizes, row.id))
+            .map((row) => {
+              const current = zipperSizes[String(row.id)] || {};
+              const cleaned = {};
+              sizeTable.sizes.forEach((size) => {
+                const value = String(current[size] || '').replace(/\D/g, '').slice(0, 3);
+                if (value) cleaned[size] = value;
+              });
+              return [String(row.id), cleaned];
+            }),
+        ),
         fabric_lines: fabricLines.filter((r) => r.material.trim()).map(serializeFabricLine),
         trim_lines: orderedTrimLines.map(serializeTrimLine),
       };
@@ -2267,6 +2314,7 @@ export default function IndentEditorPage() {
         res = await ordersAPI.updateIndent(id, payload);
         setIndent(res.data);
         setStatus(res.data.status);
+        setZipperSizes(zipperSizesFromApi(res.data.zipper_sizes));
         if (res.data.trim_lines?.length) {
           setTrimLines(sortIndentTrimLines(res.data.trim_lines.map(mapApiTrimLine)));
         } else {
@@ -2297,6 +2345,7 @@ export default function IndentEditorPage() {
           trimLines: res.data.trim_lines?.length
             ? sortIndentTrimLines(res.data.trim_lines.map(mapApiTrimLine))
             : (orderedTrimLines.length ? orderedTrimLines : [emptyTrim()]),
+          zipperSizes: zipperSizesFromApi(res.data.zipper_sizes),
           piId: pi?.id ?? null,
         });
       }
@@ -2605,7 +2654,7 @@ export default function IndentEditorPage() {
                                 sx={{
                                   fontWeight: 800,
                                   fontSize: '0.68rem',
-                                  minWidth: 40,
+                                  minWidth: sizeTable.rows.some((row) => lineHasZipper(zipperSizes, row.id)) ? 56 : 40,
                                   px: 0.75,
                                   py: 0.75,
                                   bgcolor: '#eef2ff',
@@ -2630,8 +2679,13 @@ export default function IndentEditorPage() {
                           </TableRow>
                         </TableHead>
                         <TableBody>
-                          {sizeTable.rows.map((row) => (
-                            <TableRow key={row.id} hover>
+                          {sizeTable.rows.map((row) => {
+                            const hasZipper = lineHasZipper(zipperSizes, row.id);
+                            const itemDivider = { borderBottom: `2px solid ${hasZipper ? slate[300] : slate[500]}` };
+                            const zipperDivider = { borderBottom: `2px solid ${slate[500]}` };
+                            return (
+                            <React.Fragment key={row.id}>
+                            <TableRow hover>
                               <TableCell sx={{
                                 fontSize: '0.72rem',
                                 fontWeight: 600,
@@ -2642,6 +2696,7 @@ export default function IndentEditorPage() {
                                 boxShadow: '2px 0 4px rgba(0,0,0,0.04)',
                                 minWidth: 100,
                                 py: 0.75,
+                                ...itemDivider,
                               }}>
                                 <Typography sx={{ fontSize: 'inherit', fontWeight: 'inherit', lineHeight: 1.3 }}>
                                   {row.color}
@@ -2654,17 +2709,89 @@ export default function IndentEditorPage() {
                                     {row.fabricComposition}
                                   </Typography>
                                 )}
+                                <Button
+                                  size="small"
+                                  onClick={() => setZipperSizes((prev) => {
+                                    const key = String(row.id);
+                                    if (lineHasZipper(prev, key)) {
+                                      const next = { ...prev };
+                                      delete next[key];
+                                      return next;
+                                    }
+                                    return { ...prev, [key]: {} };
+                                  })}
+                                  sx={{
+                                    textTransform: 'none',
+                                    fontWeight: 700,
+                                    fontSize: '0.65rem',
+                                    minWidth: 0,
+                                    px: 0,
+                                    py: 0,
+                                    mt: 0.35,
+                                    lineHeight: 1.2,
+                                  }}
+                                >
+                                  {hasZipper ? 'Remove zipper' : 'Add zipper'}
+                                </Button>
                               </TableCell>
                               {sizeTable.sizes.map((size) => (
-                                <TableCell key={size} align="center" sx={{ fontSize: '0.72rem', fontVariantNumeric: 'tabular-nums', px: 0.75, py: 0.75 }}>
+                                <TableCell key={size} align="center" sx={{ fontSize: '0.72rem', fontVariantNumeric: 'tabular-nums', px: 0.75, py: 0.75, ...itemDivider }}>
                                   {row.sizeMap[size] ? row.sizeMap[size].toLocaleString() : '—'}
                                 </TableCell>
                               ))}
-                              <TableCell align="center" sx={{ fontSize: '0.72rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums', px: 0.75, py: 0.75 }}>
+                              <TableCell align="center" sx={{ fontSize: '0.72rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums', px: 0.75, py: 0.75, ...itemDivider }}>
                                 {row.total.toLocaleString()}
                               </TableCell>
                             </TableRow>
-                          ))}
+                            {hasZipper && (
+                              <TableRow>
+                                <TableCell sx={{
+                                  fontSize: '0.68rem',
+                                  fontWeight: 800,
+                                  position: 'sticky',
+                                  left: 0,
+                                  zIndex: 1,
+                                  bgcolor: '#fff',
+                                  boxShadow: '2px 0 4px rgba(0,0,0,0.04)',
+                                  py: 0.5,
+                                  color: slate[600],
+                                  ...zipperDivider,
+                                }}>
+                                  Zipper
+                                </TableCell>
+                                {sizeTable.sizes.map((size) => (
+                                  <TableCell key={size} align="center" sx={{ px: 0.4, py: 0.4, ...zipperDivider }}>
+                                    <TextField
+                                      value={zipperSizes[String(row.id)]?.[size] || ''}
+                                      onChange={(e) => {
+                                        const next = e.target.value.replace(/\D/g, '').slice(0, 3);
+                                        setZipperSizes((prev) => ({
+                                          ...prev,
+                                          [String(row.id)]: { ...(prev[String(row.id)] || {}), [size]: next },
+                                        }));
+                                      }}
+                                      placeholder="000"
+                                      inputProps={{ maxLength: 3, inputMode: 'numeric', 'aria-label': `Zipper size for ${row.color} ${size}` }}
+                                      sx={{
+                                        width: 44,
+                                        '& .MuiInputBase-root': { height: 26, borderRadius: 0.75 },
+                                        '& .MuiInputBase-input': {
+                                          p: '2px 4px',
+                                          textAlign: 'center',
+                                          fontSize: '0.75rem',
+                                          fontWeight: 700,
+                                          fontVariantNumeric: 'tabular-nums',
+                                        },
+                                      }}
+                                    />
+                                  </TableCell>
+                                ))}
+                                <TableCell sx={zipperDivider} />
+                              </TableRow>
+                            )}
+                            </React.Fragment>
+                            );
+                          })}
                           <TableRow sx={{ bgcolor: alpha(slate[900], 0.03) }}>
                             <TableCell sx={{
                               fontSize: '0.68rem',
@@ -3409,6 +3536,7 @@ export default function IndentEditorPage() {
         <IndentDocument
           pi={pi}
           selectedLines={activeLines}
+          zipperSizes={zipperSizes}
           indent={{
             indent_number: indentNumber,
             indent_date: indentDate,

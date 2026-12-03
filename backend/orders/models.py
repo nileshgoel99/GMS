@@ -214,6 +214,15 @@ class Indent(models.Model):
     received_by = models.CharField(max_length=120, blank=True, default='')
     approved_by = models.CharField(max_length=120, blank=True, default='')
     notes = models.TextField(blank=True, default='')
+    include_zipper_size = models.BooleanField(
+        default=False,
+        help_text='Show a zipper length for each garment size on this indent',
+    )
+    zipper_sizes = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Zipper length per PI line and garment size, e.g. {"12": {"S": "18", "M": "20"}}',
+    )
 
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='created_indents')
     created_at = models.DateTimeField(auto_now_add=True)

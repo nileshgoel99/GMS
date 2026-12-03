@@ -743,6 +743,7 @@ class IndentSerializer(serializers.ModelSerializer):
             'indent_number', 'indent_date', 'status',
             'pcs_per_carton', 'carton_ply', 'carton_dimensions', 'carton_dimensions_unit', 'carton_boxes',
             'prepared_by', 'received_by', 'approved_by', 'notes',
+            'include_zipper_size', 'zipper_sizes',
             'fabric_lines', 'trim_lines',
             'created_by', 'created_by_name', 'created_at', 'updated_at',
         ]
@@ -847,6 +848,34 @@ class IndentSerializer(serializers.ModelSerializer):
                 item_name=name,
                 defaults={'fabric_lines': fabric_snapshot, 'trim_lines': trim_snapshot},
             )
+
+    def validate_zipper_sizes(self, value):
+        """Keep zipper length per PI line and garment size.
+
+        Shape: {"13": {"L": "18", "M": "20"}}. A bare string value is ignored
+        so an older flattened payload cannot wipe the size it belonged to.
+        """
+        if value in (None, ''):
+            return {}
+        if not isinstance(value, dict):
+            raise serializers.ValidationError('Zipper sizes must be a map of line to garment sizes.')
+        cleaned = {}
+        for line_key, sizes in value.items():
+            if not isinstance(sizes, dict):
+                continue
+            line_id = str(line_key or '').strip()
+            if not line_id:
+                continue
+            row = {}
+            for size, raw in sizes.items():
+                if isinstance(raw, dict):
+                    continue
+                label = str(size or '').strip()
+                digits = ''.join(ch for ch in str(raw or '') if ch.isdigit())[:3]
+                if label and digits:
+                    row[label] = digits
+            cleaned[line_id] = row
+        return cleaned
 
     def create(self, validated_data):
         fabric_data = validated_data.pop('fabric_lines', [])
