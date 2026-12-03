@@ -13,10 +13,20 @@ import PurchaseBillDocuments from './PurchaseBillDocuments';
 
 const STATUS_COLOR = {
   DRAFT: 'default',
+  DUE: 'warning',
   OPEN: 'warning',
   PARTIAL: 'info',
   PAID: 'success',
   CANCELLED: 'error',
+};
+
+const STATUS_LABEL = {
+  DRAFT: 'Draft',
+  DUE: 'Due',
+  OPEN: 'Due',
+  PARTIAL: 'Partial',
+  PAID: 'Paid',
+  CANCELLED: 'Cancelled',
 };
 
 const fmt = (n) => {
@@ -63,14 +73,14 @@ export default function PurchaseBillViewModal({ open, billId, onClose, onEdit })
         <ReceiptLong color="primary" />
         <Box sx={{ flex: 1 }}>
           <Typography sx={{ fontWeight: 800, fontSize: '1.05rem' }}>
-            Purchase Bill {bill?.internal_ref || ''}
+            Purchase Bill {bill?.bill_number || ''}
           </Typography>
           <Typography sx={{ fontSize: '0.8rem', color: 'text.secondary' }}>
-            Supplier invoice: {bill?.bill_number || '—'}
+            {bill?.supplier_name || 'Supplier bill'}
           </Typography>
         </Box>
         {bill && (
-          <Chip label={bill.status} size="small" color={STATUS_COLOR[bill.status] || 'default'}
+          <Chip label={STATUS_LABEL[bill.status] || bill.status} size="small" color={STATUS_COLOR[bill.status] || 'default'}
             sx={{ fontWeight: 700, textTransform: 'uppercase', fontSize: '0.65rem' }} />
         )}
         <IconButton size="small" onClick={handleClose}><Close /></IconButton>

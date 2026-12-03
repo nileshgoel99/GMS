@@ -217,6 +217,7 @@ export const purchaseBillAPI = {
   update: (id, data) => api.put(`/procurement/bills/${id}/`, data),
   delete: (id) => api.delete(`/procurement/bills/${id}/`),
   getNextRef: () => api.get('/procurement/bills/next-ref/'),
+  markPaid: (id) => api.post(`/procurement/bills/${id}/mark-paid/`),
   getPayablesDueSummary: () => api.get('/procurement/bills/payment-due-summary/'),
   prefillFromPo: (poIds) => api.get('/procurement/bills/prefill-from-po/', {
     params: { po_ids: (Array.isArray(poIds) ? poIds : [poIds]).filter(Boolean).join(',') },

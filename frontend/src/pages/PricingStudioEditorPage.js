@@ -25,6 +25,7 @@ import AddTrimModal from '../components/trims/AddTrimModal';
 import { TRIM_UNIT_OPTIONS, formatTrimPropertyLabel } from '../components/trims/trimConstants';
 import { customersAPI, ordersAPI } from '../services/api';
 import { accent, sectionPaperSx, slate, spectrum, warm } from '../theme/appTheme';
+import AppDateField from '../components/AppDateField';
 
 const UNIT_OPTIONS = ['per meter', 'per kg', 'per piece', ...TRIM_UNIT_OPTIONS];
 
@@ -1056,8 +1057,7 @@ export default function PricingStudioEditorPage() {
               {sheet.customer ? 'Linked to a buyer on file' : 'This name is kept for the next sheet'}
             </Typography>
           </Box>
-          <TextField
-            type="date"
+          <AppDateField
             size="small"
             label="Date"
             value={sheet.priced_on}

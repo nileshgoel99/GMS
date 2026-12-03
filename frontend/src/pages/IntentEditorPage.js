@@ -18,6 +18,7 @@ import {
 import { AddCircleOutline, ArrowBack, Add, Save, Delete, NoteAdd } from '@mui/icons-material';
 import { alpha, useTheme } from '@mui/material/styles';
 import { format } from 'date-fns';
+import AppDateField from '../components/AppDateField';
 import PageHeader from '../components/PageHeader';
 import {
   IntentSizeColourGrid,
@@ -436,8 +437,7 @@ const IntentEditorPage = () => {
           />
         </Grid>
         <Grid item xs={12} md={4}>
-          <TextField
-            type="date"
+          <AppDateField
             fullWidth
             label="Intent date"
             value={header.intent_date}

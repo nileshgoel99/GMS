@@ -8,6 +8,7 @@ import {
 import { alpha } from '@mui/material/styles';
 import { Add, ArrowBack, ContentCut, Delete, History, Save } from '@mui/icons-material';
 import { format } from 'date-fns';
+import AppDateField from '../components/AppDateField';
 import { sectionPaperSx, sectionPaperSxByIndex, slate } from '../theme/appTheme';
 import { ordersAPI, productionAPI } from '../services/api';
 import { useUnsavedDraft, useMarkSavedWhenReady } from '../hooks/useUnsavedChanges';
@@ -594,9 +595,8 @@ export default function CuttingEditorPage() {
             />
           </Grid>
           <Grid item xs={6} sm={3} md={2}>
-            <TextField
+            <AppDateField
               label="Date"
-              type="date"
               fullWidth
               size="small"
               InputLabelProps={{ shrink: true }}

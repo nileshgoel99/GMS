@@ -14,7 +14,8 @@ import BillLineParticulars from '../components/procurement/BillLineParticulars';
 import PurchaseBillDocuments from '../components/procurement/PurchaseBillDocuments';
 import { parseParticulars } from '../utils/parseParticulars';
 import { computeBillPaymentDueDate, parsePaymentDays } from '../utils/paymentTerms';
-import { formatDateDisplay } from '../utils/formatDate';
+import { formatDateDMY } from '../utils/formatDate';
+import AppDateField from '../components/AppDateField';
 import { useUnsavedDraft, useMarkSavedWhenReady } from '../hooks/useUnsavedChanges';
 
 const asList = (d) => (Array.isArray(d) ? d : d?.results ?? []);
@@ -109,12 +110,12 @@ const initForm = () => ({
   bill_date: todayIso(),
   received_date: todayIso(),
   payment_terms: '',
-  due_date: '',
+  due_date: todayIso(),
   tax_mode: 'CGST_SGST',
   cgst_percent: '9',
   sgst_percent: '9',
   igst_percent: '18',
-  status: 'OPEN',
+  status: 'DUE',
   notes: '',
   items: [],
 });
@@ -170,15 +171,9 @@ export default function PurchaseBillEditorPage() {
     (async () => {
       setLoading(true);
       try {
-        const [poRes, refRes] = await Promise.all([
-          procurementAPI.getPending(),
-          isNew ? purchaseBillAPI.getNextRef() : Promise.resolve(null),
-        ]);
+        const poRes = await procurementAPI.getPending();
         if (cancelled) return;
         setPos(asList(poRes.data));
-        if (isNew && refRes?.data?.internal_ref) {
-          setForm((f) => ({ ...f, internal_ref: refRes.data.internal_ref }));
-        }
         if (!isNew) {
           const billRes = await purchaseBillAPI.getById(id);
           if (cancelled) return;
@@ -187,7 +182,7 @@ export default function PurchaseBillEditorPage() {
           const poIds = (b.purchase_orders && b.purchase_orders.length)
             ? b.purchase_orders
             : (b.purchase_order ? [b.purchase_order] : []);
-          setForm({
+          setForm(syncDueDate({
             ...b,
             purchase_order: poIds[0] || null,
             purchase_orders: poIds,
@@ -200,7 +195,7 @@ export default function PurchaseBillEditorPage() {
             sgst_percent: String(b.sgst_percent ?? 0),
             igst_percent: String(b.igst_percent ?? 0),
             items: (b.items || []).map(mapLineFromApi),
-          });
+          }));
           if (linked.length) {
             setPos((prev) => {
               const known = new Set(prev.map((p) => p.id));
@@ -425,7 +420,6 @@ export default function PurchaseBillEditorPage() {
     setSaving(true);
     try {
       const payload = {
-        internal_ref: form.internal_ref,
         bill_number: form.bill_number.trim(),
         supplier: form.supplier,
         supplier_name: form.supplier_name,
@@ -434,12 +428,16 @@ export default function PurchaseBillEditorPage() {
         bill_date: form.bill_date,
         received_date: form.bill_date || null,
         payment_terms: form.payment_terms,
-        due_date: form.due_date || null,
+        due_date: computeBillPaymentDueDate({
+          paymentTerms: form.payment_terms,
+          billDate: form.bill_date,
+          receivedDate: form.bill_date,
+        }) || null,
         tax_mode: form.tax_mode,
         cgst_percent: parseFloat(form.cgst_percent) || 0,
         sgst_percent: parseFloat(form.sgst_percent) || 0,
         igst_percent: parseFloat(form.igst_percent) || 0,
-        status: form.status === 'DRAFT' ? 'DRAFT' : 'OPEN',
+        status: form.status === 'PAID' ? 'PAID' : 'DUE',
         notes: form.notes,
         items: items.map((row, i) => ({
           serial_no: row.serial_no || i + 1,
@@ -496,7 +494,7 @@ export default function PurchaseBillEditorPage() {
         <IconButton onClick={() => navigate('/purchase-bills')} size="small"><ArrowBack /></IconButton>
         <ReceiptLong sx={{ color: 'primary.main' }} />
         <Typography sx={{ fontWeight: 800, fontSize: '1.15rem', flex: 1 }}>
-          {isNew ? 'Purchase Bill' : `Bill: ${form.internal_ref}`}
+          {isNew ? 'Purchase Bill' : `Bill ${form.bill_number || ''}`}
         </Typography>
         <Button variant="contained" size="small" startIcon={saving ? <CircularProgress size={14} color="inherit" /> : <Save />}
           disabled={saving} onClick={handleSave}
@@ -588,18 +586,14 @@ export default function PurchaseBillEditorPage() {
           Document
         </Typography>
         <Grid container spacing={1.5}>
-          <Grid item xs={12} sm={6} md={3}>
-            <TextField fullWidth size="small" label="Internal Ref" value={form.internal_ref} InputProps={{ readOnly: true }} sx={sxInput} />
-          </Grid>
-          <Grid item xs={12} sm={6} md={3}>
+          <Grid item xs={12} sm={6} md={4}>
             <TextField fullWidth size="small" label="Supplier Bill No. *" value={form.bill_number}
               onChange={(e) => setForm((f) => ({ ...f, bill_number: e.target.value }))} sx={sxInput} />
           </Grid>
-          <Grid item xs={12} sm={6} md={3}>
-            <TextField
+          <Grid item xs={12} sm={6} md={4}>
+            <AppDateField
               fullWidth
               size="small"
-              type="date"
               label="Bill Date"
               InputLabelProps={{ shrink: true }}
               value={form.bill_date}
@@ -610,20 +604,14 @@ export default function PurchaseBillEditorPage() {
               sx={sxInput}
             />
           </Grid>
-          <Grid item xs={12} sm={6} md={3}>
+          <Grid item xs={12} sm={6} md={4}>
             <TextField
               fullWidth
               size="small"
-              type="date"
               label="Payment Due Date"
-              InputLabelProps={{ shrink: true }}
-              value={form.due_date || ''}
-              onChange={(e) => setForm((f) => ({ ...f, due_date: e.target.value }))}
-              helperText={
-                form.due_date
-                  ? `Due ${formatDateDisplay(form.due_date)}`
-                  : 'Auto from payment terms + bill date'
-              }
+              value={formatDateDMY(form.due_date)}
+              InputProps={{ readOnly: true }}
+              helperText="From payment terms and bill date"
               sx={sxInput}
             />
           </Grid>

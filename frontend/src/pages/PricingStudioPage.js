@@ -7,6 +7,7 @@ import PageHeader from '../components/PageHeader';
 import DataGridShell from '../components/DataGridShell';
 import { dataGridSx } from '../theme/appTheme';
 import { ordersAPI } from '../services/api';
+import { formatLocalDate } from '../utils/formatDate';
 
 const asList = (data) => (Array.isArray(data) ? data : data?.results ?? []);
 
@@ -68,7 +69,7 @@ export default function PricingStudioPage() {
       field: 'priced_on',
       headerName: 'Date',
       width: 120,
-      valueFormatter: (value) => (value ? new Date(`${value}T00:00:00`).toLocaleDateString() : ''),
+      valueFormatter: (value) => formatLocalDate(value),
     },
     {
       field: 'style_names',
@@ -87,7 +88,7 @@ export default function PricingStudioPage() {
       field: 'updated_at',
       headerName: 'Updated',
       width: 120,
-      valueFormatter: (value) => (value ? new Date(value).toLocaleDateString() : ''),
+      valueFormatter: (value) => formatLocalDate(value),
     },
     {
       field: 'actions',

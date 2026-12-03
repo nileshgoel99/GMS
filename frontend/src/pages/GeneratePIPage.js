@@ -16,6 +16,8 @@ import { piPrintCss } from '../utils/documentPrint';
 import { companyContactLines } from '../utils/formatCompanyPhone';
 import { useUnsavedDraft, useMarkSavedWhenReady } from '../hooks/useUnsavedChanges';
 import PoEditedPiNotice from '../components/PoEditedPiNotice';
+import AppDateField from '../components/AppDateField';
+import { formatDateDMY } from '../utils/formatDate';
 
 // ── Number to words ───────────────────────────────────────────────────────────
 const ones = ['', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE',
@@ -439,7 +441,7 @@ export default function GeneratePIPage() {
         </Box>
         <Box sx={{ width: 220, flexShrink: 0 }}>
           {[
-            ['DATE', piDate ? new Date(piDate).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' }).replace(/\//g, '-') : ''],
+            ['DATE', formatDateDMY(piDate)],
             ['REF NO', piRef],
             ['BUYER PO NO.', `#${po?.po_number}`],
           ].map(([label, val]) => (
@@ -796,7 +798,7 @@ export default function GeneratePIPage() {
                 <Typography sx={{ fontWeight: 800, fontSize: '0.85rem', color: slate[700] }}>PI Details</Typography>
               </Box>
               <Box sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-                <TextField size="small" fullWidth label="PI Date" type="date"
+                <AppDateField size="small" fullWidth label="PI Date"
                   value={piDate} onChange={(e) => setPiDate(e.target.value)}
                   InputLabelProps={{ shrink: true }} />
                 <TextField size="small" fullWidth label="PI Ref No."

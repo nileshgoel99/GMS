@@ -21,6 +21,7 @@ import PageHeader from '../components/PageHeader';
 import DataGridShell from '../components/DataGridShell';
 import { dataGridSx } from '../theme/appTheme';
 import { formatDateDisplay } from '../utils/formatDate';
+import AppDateField from '../components/AppDateField';
 import { productionAPI, ordersAPI, inventoryAPI } from '../services/api';
 import { format } from 'date-fns';
 
@@ -288,10 +289,9 @@ const Production = () => {
               </TextField>
             </Grid>
             <Grid item xs={12} sm={6}>
-              <TextField
+              <AppDateField
                 fullWidth
                 label="Issue Date"
-                type="date"
                 value={formData.issue_date}
                 onChange={(e) => setFormData({ ...formData, issue_date: e.target.value })}
                 InputLabelProps={{ shrink: true }}

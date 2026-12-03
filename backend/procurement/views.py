@@ -79,7 +79,7 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
 
         company = CompanyProfile.objects.filter(pk=1).first()
         company_name = ((company.legal_name if company else '') or '').strip() or 'Our team'
-        delivery = po.expected_delivery_date.strftime('%d-%m-%Y') if po.expected_delivery_date else 'the agreed date'
+        delivery = po.expected_delivery_date.strftime('%d/%m/%Y') if po.expected_delivery_date else 'the agreed date'
         subject = f'Delivery reminder — {po.po_number}'
         body = (
             f'Dear {po.vendor_name},\n\n'
@@ -209,6 +209,16 @@ class PurchaseBillViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
+
+    @action(detail=True, methods=['post'], url_path='mark-paid')
+    def mark_paid(self, request, pk=None):
+        bill = self.get_object()
+        if bill.status == 'CANCELLED':
+            return Response({'detail': 'A cancelled bill cannot be marked paid.'}, status=status.HTTP_400_BAD_REQUEST)
+        bill.amount_paid = bill.total_amount or Decimal('0')
+        bill.status = 'PAID'
+        bill.save(update_fields=['amount_paid', 'status', 'updated_at'])
+        return Response(PurchaseBillListSerializer(bill).data)
 
     @action(detail=False, methods=['get'], url_path='next-ref')
     def next_ref(self, request):

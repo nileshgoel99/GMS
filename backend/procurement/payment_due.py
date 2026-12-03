@@ -22,6 +22,7 @@ def parse_payment_days(payment_terms):
         r'(\d+)\s*DAYS?\s*(?:FROM|AFTER|@|$)',
         r'(\d+)\s*DAYS?',
         r'(\d+)\s*D\b',
+        r'^(\d+)$',
     )
     for pattern in patterns:
         match = re.search(pattern, text)
@@ -111,7 +112,7 @@ def compute_bill_due_date(bill: PurchaseBill):
 def filter_bills_payment_due_in_range(queryset, start: date, end: date):
     """Bills with balance due whose payment due date falls in [start, end)."""
     due_bills = []
-    qs = queryset.filter(status__in=['OPEN', 'PARTIAL']).select_related('supplier', 'purchase_order')
+    qs = queryset.filter(status__in=['DUE', 'OPEN', 'PARTIAL']).select_related('supplier', 'purchase_order')
     for bill in qs:
         if bill.balance_due <= 0:
             continue

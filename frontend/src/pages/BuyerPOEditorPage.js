@@ -43,6 +43,7 @@ import { normalizeGarmentSize, normalizeSizeBreakdownEntries, sortSizeBreakdownE
 import { slate, warm, spectrum } from '../theme/appTheme';
 import { useUnsavedDraft, useMarkSavedWhenReady } from '../hooks/useUnsavedChanges';
 import PoEditedPiNotice from '../components/PoEditedPiNotice';
+import AppDateField from '../components/AppDateField';
 
 // ── Status config ────────────────────────────────────────────────────────────
 const STATUS_OPTIONS = [
@@ -1709,12 +1710,12 @@ export default function BuyerPOEditorPage() {
                 placeholder="e.g. 1112673" sx={fieldSx} />
             </Grid>
             <Grid item xs={12} sm={4}>
-              <TextField size="small" fullWidth label="PO Date *" type="date"
+              <AppDateField size="small" fullWidth label="PO Date *"
                 value={formData.po_date} onChange={(e) => setField('po_date', e.target.value)}
                 InputLabelProps={{ shrink: true }} sx={fieldSx} />
             </Grid>
             <Grid item xs={12} sm={4}>
-              <TextField size="small" fullWidth label="Ex-Factory Date" type="date"
+              <AppDateField size="small" fullWidth label="Ex-Factory Date"
                 value={formData.ex_factory_date} onChange={(e) => setField('ex_factory_date', e.target.value)}
                 InputLabelProps={{ shrink: true }} sx={fieldSx} />
             </Grid>

@@ -546,9 +546,9 @@ class PurchaseBillSerializer(serializers.ModelSerializer):
             validated_data['supplier_name'] = supplier.name if hasattr(supplier, 'name') else str(supplier)
         if not (validated_data.get('internal_ref') or '').strip():
             validated_data['internal_ref'] = next_purchase_bill_ref()['internal_ref']
-        validated_data['due_date'] = _default_bill_due_date(validated_data)
-        if validated_data.get('status') not in ('DRAFT', 'CANCELLED'):
-            validated_data['status'] = 'OPEN'
+        validated_data['due_date'] = _default_bill_due_date({**validated_data, 'due_date': None})
+        if validated_data.get('status') not in ('DRAFT', 'CANCELLED', 'PAID'):
+            validated_data['status'] = 'DUE'
         bill = PurchaseBill.objects.create(**validated_data)
         if pos is not None:
             _apply_bill_purchase_orders(bill, pos)
@@ -573,9 +573,8 @@ class PurchaseBillSerializer(serializers.ModelSerializer):
         supplier = validated_data.get('supplier', instance.supplier)
         if supplier and not validated_data.get('supplier_name'):
             validated_data['supplier_name'] = supplier.name if hasattr(supplier, 'name') else instance.supplier_name
-        if 'due_date' not in validated_data or not validated_data.get('due_date'):
-            merged = {**{f.name: getattr(instance, f.name) for f in instance._meta.fields}, **validated_data}
-            validated_data['due_date'] = _default_bill_due_date(merged)
+        merged = {**{f.name: getattr(instance, f.name) for f in instance._meta.fields}, **validated_data, 'due_date': None}
+        validated_data['due_date'] = _default_bill_due_date(merged)
 
         if InventoryLog.objects.filter(reference_type='BILL', reference_id=str(instance.id)).exists():
             reverse_purchase_bill_stock(instance)

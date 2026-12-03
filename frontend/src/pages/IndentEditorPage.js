@@ -17,6 +17,7 @@ import { hasModuleAccess } from '../config/permissions';
 import { ordersAPI, suppliersAPI, companyAPI } from '../services/api';
 import { slate } from '../theme/appTheme';
 import { formatDateDisplay } from '../utils/formatDate';
+import AppDateField from '../components/AppDateField';
 import { normalizeGarmentSize, sortGarmentSizes } from '../utils/normalizeGarmentSize';
 import { continuedPageRules, flowRulesCss, pageNumberRules } from '../utils/documentPrint';
 import { extractGsmFromFabricComposition, enrichFabricRowGsm } from '../utils/extractFabricGsm';
@@ -2399,7 +2400,7 @@ export default function IndentEditorPage() {
               onChange={(e) => setIndentNumber(e.target.value)} sx={sxInput} />
           </Grid>
           <Grid item xs={6} sm={4} md={3}>
-            <TextField size="small" fullWidth label="Date" type="date" value={indentDate}
+            <AppDateField size="small" fullWidth label="Date" value={indentDate}
               onChange={(e) => setIndentDate(e.target.value)} InputLabelProps={{ shrink: true }} sx={sxInput} />
           </Grid>
           <Grid item xs={6} sm={4} md={2}>

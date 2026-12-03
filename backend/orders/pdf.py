@@ -258,7 +258,7 @@ def build_pi_pdf_bytes(pi, company=None) -> bytes:
         [
             [Paragraph('PROFORMA INVOICE', title_doc)],
             [Paragraph(f'<b>No.</b> {_esc(pi.pi_number)}', meta_right)],
-            [Paragraph(f'<b>Date</b> {pi.order_date}', meta_right)],
+            [Paragraph(f'<b>Date</b> {pi.order_date.strftime("%d/%m/%Y") if pi.order_date else ""}', meta_right)],
             [Paragraph(f'<b>Buyer PO</b> {_esc(pi.buyer_po_number or "—")}', meta_right)],
         ],
         colWidths=[6.2 * cm],

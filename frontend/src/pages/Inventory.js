@@ -76,6 +76,7 @@ import AddTrimModal from '../components/trims/AddTrimModal';
 import { extractTrimProperties, getItemDisplayName } from '../utils/extractTrimProperties';
 import { slate, sectionPaperSxByIndex } from '../theme/appTheme';
 import { formatDateDisplay } from '../utils/formatDate';
+import AppDateField from '../components/AppDateField';
 import { inventoryAPI, ordersAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { isAdminUser } from '../config/permissions';
@@ -2421,10 +2422,9 @@ const Inventory = () => {
                 inputProps={{ min: 0, step: 'any' }}
                 sx={{ mb: 2 }}
               />
-              <TextField
+              <AppDateField
                 fullWidth
                 label="Opening stock date"
-                type="date"
                 value={openingDate}
                 onChange={(e) => setOpeningDate(e.target.value)}
                 InputLabelProps={{ shrink: true }}
@@ -2563,10 +2563,9 @@ const Inventory = () => {
             helperText={selectedTrim?.default_unit ? `Unit: ${selectedTrim.default_unit}` : undefined}
             sx={{ mb: 2 }}
           />
-          <TextField
+          <AppDateField
             fullWidth
             label="Opening stock date"
-            type="date"
             value={openingDate}
             onChange={(e) => setOpeningDate(e.target.value)}
             InputLabelProps={{ shrink: true }}

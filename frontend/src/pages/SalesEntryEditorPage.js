@@ -9,6 +9,7 @@ import { ArrowBack, Save, Add, Delete, PointOfSale } from '@mui/icons-material';
 import { ordersAPI, salesEntryAPI } from '../services/api';
 import { slate, sectionPaperSxByIndex } from '../theme/appTheme';
 import { useUnsavedDraft, useMarkSavedWhenReady } from '../hooks/useUnsavedChanges';
+import AppDateField from '../components/AppDateField';
 
 const asList = (d) => (Array.isArray(d) ? d : d?.results ?? []);
 const todayIso = () => new Date().toISOString().slice(0, 10);
@@ -240,7 +241,7 @@ export default function SalesEntryEditorPage() {
               onChange={(e) => setForm((f) => ({ ...f, invoice_number: e.target.value }))} sx={sxInput} />
           </Grid>
           <Grid item xs={12} sm={6} md={3}>
-            <TextField fullWidth size="small" type="date" label="Sale / Dispatch Date" InputLabelProps={{ shrink: true }}
+            <AppDateField fullWidth size="small" label="Sale / Dispatch Date"
               value={form.sale_date} onChange={(e) => setForm((f) => ({ ...f, sale_date: e.target.value }))} sx={sxInput} />
           </Grid>
           <Grid item xs={12} sm={6} md={3}>
@@ -266,7 +267,7 @@ export default function SalesEntryEditorPage() {
               onChange={(e) => setForm((f) => ({ ...f, payment_terms: e.target.value }))} sx={sxInput} />
           </Grid>
           <Grid item xs={12} sm={6} md={3}>
-            <TextField fullWidth size="small" type="date" label="Collection Due" InputLabelProps={{ shrink: true }}
+            <AppDateField fullWidth size="small" label="Collection Due"
               value={form.due_date || ''} onChange={(e) => setForm((f) => ({ ...f, due_date: e.target.value }))} sx={sxInput} />
           </Grid>
           <Grid item xs={12} sm={6} md={3}>

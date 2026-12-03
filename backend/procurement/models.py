@@ -257,7 +257,8 @@ class PurchaseBill(models.Model):
 
     STATUS_CHOICES = [
         ('DRAFT', 'Draft'),
-        ('OPEN', 'Open'),
+        ('DUE', 'Due'),
+        ('OPEN', 'Due'),
         ('PARTIAL', 'Partially Paid'),
         ('PAID', 'Paid'),
         ('CANCELLED', 'Cancelled'),
@@ -382,7 +383,7 @@ class PurchaseBill(models.Model):
         if self.status == 'CANCELLED':
             return
         if paid <= 0:
-            self.status = 'OPEN' if self.status != 'DRAFT' else 'DRAFT'
+            self.status = 'DUE' if self.status != 'DRAFT' else 'DRAFT'
         elif paid >= total:
             self.status = 'PAID'
         else:

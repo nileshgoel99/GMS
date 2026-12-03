@@ -12,10 +12,20 @@ import PurchaseBillViewModal from '../procurement/PurchaseBillViewModal';
 
 const STATUS_COLOR = {
   DRAFT: 'default',
+  DUE: 'warning',
   OPEN: 'warning',
   PARTIAL: 'info',
   PAID: 'success',
   CANCELLED: 'error',
+};
+
+const STATUS_LABEL = {
+  DRAFT: 'Draft',
+  DUE: 'Due',
+  OPEN: 'Due',
+  PARTIAL: 'Partial',
+  PAID: 'Paid',
+  CANCELLED: 'Cancelled',
 };
 
 const formatMoney = (amount, prefix = '₹') => {
@@ -148,7 +158,7 @@ export default function PayablesDueModal({ open, onClose, monthLabel, summary, i
               <Table size="small" sx={{ minWidth: 720 }}>
                 <TableHead>
                   <TableRow>
-                    {['Bill Ref', 'Supplier Bill', 'Supplier', 'PO', 'Payment Due', 'Balance', 'Status', ''].map((h) => (
+                    {['Supplier Bill', 'Supplier', 'PO', 'Payment Due', 'Balance', 'Status', ''].map((h) => (
                       <TableCell key={h || 'actions'} sx={{ ...headSx, textAlign: h === 'Balance' ? 'right' : 'left' }}>
                         {h}
                       </TableCell>
@@ -163,10 +173,9 @@ export default function PayablesDueModal({ open, onClose, monthLabel, summary, i
                       sx={{ cursor: 'pointer', '&:hover': { bgcolor: alpha(theme.palette.error.main, 0.04) } }}
                       onClick={() => setDetailId(row.id)}
                     >
-                      <TableCell sx={{ ...cellSx(), fontFamily: 'monospace', fontWeight: 700, color: 'primary.main' }}>
-                        {row.internal_ref}
+                      <TableCell sx={{ ...cellSx(), fontWeight: 700, color: 'primary.main' }}>
+                        {row.bill_number}
                       </TableCell>
-                      <TableCell sx={cellSx()}>{row.bill_number}</TableCell>
                       <TableCell sx={cellSx()}>{row.supplier_name || '—'}</TableCell>
                       <TableCell sx={cellSx()}>{row.po_number || '—'}</TableCell>
                       <TableCell sx={cellSx()}>{formatDateDisplay(row.payment_due_date || row.due_date)}</TableCell>
@@ -175,7 +184,7 @@ export default function PayablesDueModal({ open, onClose, monthLabel, summary, i
                       </TableCell>
                       <TableCell sx={cellSx()}>
                         <Chip
-                          label={row.status?.replaceAll('_', ' ') || '—'}
+                          label={STATUS_LABEL[row.status] || row.status || '—'}
                           size="small"
                           color={STATUS_COLOR[row.status] || 'default'}
                           sx={{ fontWeight: 700, fontSize: '0.65rem', textTransform: 'uppercase' }}

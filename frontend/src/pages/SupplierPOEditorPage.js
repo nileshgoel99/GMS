@@ -15,6 +15,7 @@ import { ordersAPI, procurementAPI, suppliersAPI, companyAPI } from '../services
 import { slate, sectionPaperSxByIndex, warm } from '../theme/appTheme';
 import { resolveTaxModeFromStates } from '../utils/gstSupplyType';
 import { formatDateDisplay } from '../utils/formatDate';
+import AppDateField from '../components/AppDateField';
 import {
   isNumericTrimProperty,
   isCartonDimUnitProperty,
@@ -1834,7 +1835,7 @@ export default function SupplierPOEditorPage() {
             />
           </Grid>
           <Grid item xs={12} sm={6} md={4}>
-            <TextField fullWidth size="small" label="Order Date" type="date" value={form.order_date}
+            <AppDateField fullWidth size="small" label="Order Date" value={form.order_date}
               onChange={(e) => {
                 const order_date = e.target.value;
                 setForm((f) => {
@@ -1948,11 +1949,10 @@ export default function SupplierPOEditorPage() {
             />
           </Grid>
           <Grid item xs={12} sm={6} md={3}>
-            <TextField
+            <AppDateField
               fullWidth
               size="small"
               label="Delivery Date"
-              type="date"
               value={form.expected_delivery_date}
               onChange={(e) => setForm((f) => ({ ...f, expected_delivery_date: e.target.value }))}
               InputLabelProps={{ shrink: true }}
@@ -2465,7 +2465,7 @@ export default function SupplierPOEditorPage() {
                   onChange={(e) => setForm((f) => ({ ...f, supplier_ack_name: e.target.value }))} sx={sxInput} />
               </Grid>
               <Grid item xs={12} sm={4}>
-                <TextField fullWidth size="small" label="Supplier Ack. Date" type="date" value={form.supplier_ack_date}
+                <AppDateField fullWidth size="small" label="Supplier Ack. Date" value={form.supplier_ack_date}
                   onChange={(e) => setForm((f) => ({ ...f, supplier_ack_date: e.target.value }))}
                   InputLabelProps={{ shrink: true }} sx={sxInput} />
               </Grid>

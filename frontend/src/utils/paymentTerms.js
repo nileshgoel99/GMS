@@ -15,6 +15,7 @@ export function parsePaymentDays(paymentTerms) {
     /(\d+)\s*DAYS?\s*(?:FROM|AFTER|@|$)/,
     /(\d+)\s*DAYS?/,
     /(\d+)\s*D\b/,
+    /^(\d+)$/,
   ];
   for (const pattern of patterns) {
     const match = text.match(pattern);
