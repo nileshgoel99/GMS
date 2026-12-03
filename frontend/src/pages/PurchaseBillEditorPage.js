@@ -545,7 +545,8 @@ export default function PurchaseBillEditorPage() {
                 <TextField
                   {...params}
                   label="Supplier POs"
-                  placeholder={selectedPos.length ? '' : 'Select one or more'}
+                  placeholder={selectedPos.length ? '' : 'Optional'}
+                  helperText={selectedPos.length ? 'Lines come from the selected POs' : 'Leave blank for handy items with no PO'}
                   sx={sxInput}
                 />
               )}
@@ -633,7 +634,7 @@ export default function PurchaseBillEditorPage() {
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5, gap: 1, flexWrap: 'wrap' }}>
           <Typography sx={{ ...sectionLabelSx, fontSize: '0.75rem' }}>Line Items</Typography>
           {!hasLinkedPos && (
-            <Button size="small" startIcon={<Add />} onClick={addLine} sx={{ textTransform: 'none', fontWeight: 700 }}>
+            <Button size="small" variant="contained" startIcon={<Add />} onClick={addLine} sx={{ textTransform: 'none', fontWeight: 700 }}>
               Add Line
             </Button>
           )}
@@ -791,7 +792,7 @@ export default function PurchaseBillEditorPage() {
                     <Typography sx={{ fontSize: '0.85rem', color: slate[500] }}>
                       {hasLinkedPos
                         ? 'No lines yet — search above and pick the items you received.'
-                        : 'Link supplier POs, then search and add received items.'}
+                        : 'No supplier PO is required. Add a line and type the item details.'}
                     </Typography>
                   </TableCell>
                 </TableRow>
@@ -811,22 +812,37 @@ export default function PurchaseBillEditorPage() {
                     <TableCell sx={{ ...bodyCellSx, color: slate[500], fontWeight: 700, fontSize: '0.8rem' }}>
                       {row.serial_no || idx + 1}
                     </TableCell>
-                    <TableCell sx={{ ...bodyCellSx, width: 220, maxWidth: 220 }}>
+                    <TableCell sx={{ ...bodyCellSx, width: fromPo ? 220 : 280, maxWidth: fromPo ? 220 : 360 }}>
                       {row.po_number && (
                         <Typography sx={{ fontSize: '0.65rem', fontWeight: 800, color: slate[500], letterSpacing: '0.04em' }}>
                           {row.po_number}
                         </Typography>
                       )}
-                      {fromPo || row.trim || row.particulars?.trim() ? (
+                      {fromPo ? (
                         <BillLineParticulars row={row} />
                       ) : (
-                        <Typography sx={{ fontSize: '0.8rem', color: 'text.disabled', fontStyle: 'italic' }}>
-                          Empty line
-                        </Typography>
+                        <TextField
+                          size="small"
+                          fullWidth
+                          multiline
+                          minRows={2}
+                          placeholder="Item name and details"
+                          value={row.particulars}
+                          onChange={(e) => updateLine(idx, 'particulars', e.target.value)}
+                          sx={sxInput}
+                        />
                       )}
                     </TableCell>
                     <TableCell sx={{ ...bodyCellSx, fontSize: '0.78rem', fontWeight: 600, color: slate[700] }}>
-                      {row.hsn_code || '—'}
+                      {fromPo ? (row.hsn_code || '—') : (
+                        <TextField
+                          size="small"
+                          placeholder="HSN"
+                          value={row.hsn_code}
+                          onChange={(e) => updateLine(idx, 'hsn_code', e.target.value)}
+                          sx={{ width: 88, ...sxInput }}
+                        />
+                      )}
                     </TableCell>
                     <TableCell sx={{ ...bodyCellSx, textAlign: 'right' }}>
                       <Box sx={{ display: 'inline-block', minWidth: 108, textAlign: 'right' }}>
@@ -874,7 +890,15 @@ export default function PurchaseBillEditorPage() {
                       </Box>
                     </TableCell>
                     <TableCell sx={{ ...bodyCellSx, fontSize: '0.78rem', fontWeight: 600 }}>
-                      {row.unit || '—'}
+                      {fromPo ? (row.unit || '—') : (
+                        <TextField
+                          size="small"
+                          placeholder="PCS"
+                          value={row.unit}
+                          onChange={(e) => updateLine(idx, 'unit', e.target.value)}
+                          sx={{ width: 72, ...sxInput }}
+                        />
+                      )}
                     </TableCell>
                     <TableCell sx={bodyCellSx}>
                       <TextField
