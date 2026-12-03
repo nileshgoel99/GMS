@@ -225,7 +225,7 @@ export default function PurchaseBills() {
         subtitle="Record supplier bills for material received — drives payables on the dashboard"
         actions={
           <Button startIcon={<Add />} variant="contained" onClick={() => navigate('/purchase-bills/new')}
-            sx={{ fontWeight: 700, textTransform: 'none', borderRadius: 1.5 }}>
+            sx={{ height: 36, fontWeight: 600, textTransform: 'none', borderRadius: '6px', boxShadow: 'none' }}>
             Purchase Bill
           </Button>
         }
@@ -238,18 +238,17 @@ export default function PurchaseBills() {
           subtitle={`₹ ${money(schedule.total)} · ${schedule.label}`}
           icon={<EventAvailable />}
           accent="warning"
-          textured
           onClick={() => setScheduleOpen(true)}
         />
       </Box>
 
-      <DataGridShell>
+      <DataGridShell sx={{ borderRadius: '6px', boxShadow: 'none', border: `1px solid ${slate[200]}`, '&:hover': { boxShadow: 'none' } }}>
         <DataGrid
           rows={rows}
           columns={columns}
           loading={loading}
-          rowHeight={64}
-          columnHeaderHeight={48}
+          rowHeight={52}
+          columnHeaderHeight={40}
           sx={dataGridSx}
           disableRowSelectionOnClick
           pageSizeOptions={[25, 50]}
