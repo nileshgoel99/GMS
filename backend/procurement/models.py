@@ -344,14 +344,22 @@ class PurchaseBill(models.Model):
     def balance_due(self):
         return (self.total_amount - self.amount_paid).quantize(Decimal('0.01'))
 
-    def recalculate_totals(self, save=True):
+    def recalculate_totals(self, save=True, entered_amounts=None):
+        """Sum line totals. PO lines are quantity × rate.
+
+        Manual lines may pass an entered amount that is kept as the line total.
+        """
         subtotal = Decimal('0')
         for line in self.items.all():
-            qty = line.quantity_billed or Decimal('0')
-            price = line.unit_price or Decimal('0')
-            line.total_price = (qty * price).quantize(Decimal('0.01'))
-            line.save(update_fields=['total_price'])
-            subtotal += line.total_price
+            if entered_amounts is not None:
+                qty = line.quantity_billed or Decimal('0')
+                price = line.unit_price or Decimal('0')
+                if line.id in entered_amounts and not line.po_item_id:
+                    line.total_price = Decimal(str(entered_amounts[line.id] or 0)).quantize(Decimal('0.01'))
+                else:
+                    line.total_price = (qty * price).quantize(Decimal('0.01'))
+                line.save(update_fields=['total_price'])
+            subtotal += line.total_price or Decimal('0')
 
         self.subtotal = subtotal.quantize(Decimal('0.01'))
         cgst_pct = self.cgst_percent or Decimal('0')

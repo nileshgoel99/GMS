@@ -350,7 +350,7 @@ class PurchaseBillLineSerializer(serializers.ModelSerializer):
             'unit', 'unit_price', 'total_price',
         ]
         read_only_fields = (
-            'bill', 'total_price', 'quantity_ordered', 'quantity_received_previous',
+            'bill', 'quantity_ordered', 'quantity_received_previous',
             'trim_name', 'po_number',
         )
 
@@ -378,13 +378,19 @@ class PurchaseBillLineSerializer(serializers.ModelSerializer):
 
 
 def _clean_bill_line_data(item_data):
+    """Drop read-only line fields. Return an entered amount for lines with no PO."""
     item_data = {**item_data}
+    entered_amount = item_data.pop('total_price', None)
     for key in (
         'quantity_ordered', 'quantity_received_previous', 'trim_name', 'po_number', 'po_id',
-        'total_price', 'id', 'bill',
+        'id', 'bill',
     ):
         item_data.pop(key, None)
-    return item_data
+    po_item = item_data.get('po_item')
+    po_item_id = getattr(po_item, 'id', po_item)
+    if po_item_id or entered_amount in (None, ''):
+        entered_amount = None
+    return item_data, entered_amount
 
 
 def _should_post_bill_stock(bill):
@@ -491,6 +497,9 @@ class PurchaseBillSerializer(serializers.ModelSerializer):
             'created_by', 'created_at', 'updated_at',
             'subtotal', 'cgst_amount', 'sgst_amount', 'igst_amount', 'round_off', 'total_amount',
         )
+        extra_kwargs = {
+            'internal_ref': {'required': False, 'allow_blank': True},
+        }
 
     def get_po_number(self, obj):
         return ', '.join(po.po_number for po in obj.linked_pos() if po.po_number)
@@ -515,6 +524,8 @@ class PurchaseBillSerializer(serializers.ModelSerializer):
         return due.isoformat() if due else None
 
     def validate(self, attrs):
+        if not (attrs.get('internal_ref') or '').strip():
+            attrs.pop('internal_ref', None)
         if 'purchase_orders' not in attrs:
             return attrs
         pos = list(attrs.get('purchase_orders') or [])
@@ -554,12 +565,15 @@ class PurchaseBillSerializer(serializers.ModelSerializer):
             _apply_bill_purchase_orders(bill, pos)
         elif bill.purchase_order_id:
             bill.purchase_orders.add(bill.purchase_order_id)
+        entered_amounts = {}
         for idx, item_data in enumerate(items_data, start=1):
-            item_data = _clean_bill_line_data(item_data)
+            item_data, entered_amount = _clean_bill_line_data(item_data)
             if not item_data.get('serial_no'):
                 item_data['serial_no'] = idx
-            PurchaseBillLine.objects.create(bill=bill, **item_data)
-        bill.recalculate_totals()
+            line = PurchaseBillLine.objects.create(bill=bill, **item_data)
+            if entered_amount is not None:
+                entered_amounts[line.id] = entered_amount
+        bill.recalculate_totals(entered_amounts=entered_amounts)
         if bill.status != 'DRAFT':
             bill.sync_payment_status()
         if _should_post_bill_stock(bill):
@@ -585,15 +599,19 @@ class PurchaseBillSerializer(serializers.ModelSerializer):
         if pos is not None:
             _apply_bill_purchase_orders(instance, pos)
 
+        entered_amounts = None
         if items_data is not None:
             instance.items.all().delete()
+            entered_amounts = {}
             for idx, item_data in enumerate(items_data, start=1):
-                item_data = _clean_bill_line_data(item_data)
+                item_data, entered_amount = _clean_bill_line_data(item_data)
                 if not item_data.get('serial_no'):
                     item_data['serial_no'] = idx
-                PurchaseBillLine.objects.create(bill=instance, **item_data)
+                line = PurchaseBillLine.objects.create(bill=instance, **item_data)
+                if entered_amount is not None:
+                    entered_amounts[line.id] = entered_amount
 
-        instance.recalculate_totals()
+        instance.recalculate_totals(entered_amounts=entered_amounts)
         if instance.status != 'DRAFT' and instance.status != 'CANCELLED':
             instance.sync_payment_status()
         if _should_post_bill_stock(instance):

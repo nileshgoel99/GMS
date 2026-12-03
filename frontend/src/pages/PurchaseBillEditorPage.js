@@ -33,6 +33,7 @@ const emptyLine = (serial = 1) => ({
   quantity_billed: '',
   unit: 'PCS',
   unit_price: '',
+  amount_direct: '',
 });
 
 const fmtQty = (v) => {
@@ -83,14 +84,31 @@ const bodyCellSx = {
   borderBottom: `1px solid ${slate[100]}`,
 };
 
-const mapLineFromApi = (row, i) => ({
-  ...emptyLine(row.serial_no || i + 1),
-  ...row,
-  quantity_billed: String(row.quantity_billed ?? ''),
-  quantity_ordered: row.quantity_ordered != null ? String(row.quantity_ordered) : '',
-  quantity_received_previous: row.quantity_received_previous != null ? String(row.quantity_received_previous) : '',
-  unit_price: String(row.unit_price ?? ''),
-});
+const mapLineFromApi = (row, i) => {
+  const mapped = {
+    ...emptyLine(row.serial_no || i + 1),
+    ...row,
+    quantity_billed: String(row.quantity_billed ?? ''),
+    quantity_ordered: row.quantity_ordered != null ? String(row.quantity_ordered) : '',
+    quantity_received_previous: row.quantity_received_previous != null ? String(row.quantity_received_previous) : '',
+    unit_price: String(row.unit_price ?? ''),
+    amount_direct: '',
+  };
+  const computed = Math.round(((parseFloat(mapped.quantity_billed) || 0) * (parseFloat(mapped.unit_price) || 0)) * 100) / 100;
+  const stored = mapped.total_price != null && mapped.total_price !== '' ? Number(mapped.total_price) : null;
+  if (!mapped.po_item && stored != null && !Number.isNaN(stored) && Math.abs(stored - computed) >= 0.01) {
+    mapped.amount_direct = String(mapped.total_price);
+  }
+  return mapped;
+};
+
+const lineAmount = (row) => {
+  if (!row.po_item && String(row.amount_direct ?? '').trim() !== '') {
+    const entered = parseFloat(row.amount_direct);
+    return Number.isNaN(entered) ? 0 : entered;
+  }
+  return (parseFloat(row.quantity_billed) || 0) * (parseFloat(row.unit_price) || 0);
+};
 
 const applyRoundOff = ({ subtotal, cgst, sgst, igst }) => {
   const rawTotal = subtotal + cgst + sgst + igst;
@@ -322,11 +340,7 @@ export default function PurchaseBillEditorPage() {
   }, []);
 
   const totals = useMemo(() => {
-    const subtotal = form.items.reduce((s, row) => {
-      const q = parseFloat(row.quantity_billed) || 0;
-      const p = parseFloat(row.unit_price) || 0;
-      return s + q * p;
-    }, 0);
+    const subtotal = form.items.reduce((s, row) => s + lineAmount(row), 0);
     const sub = Math.round(subtotal * 100) / 100;
     if (form.tax_mode === 'IGST') {
       const pct = parseFloat(form.igst_percent) || 0;
@@ -352,7 +366,9 @@ export default function PurchaseBillEditorPage() {
   const updateLine = (idx, field, value) => {
     setForm((f) => {
       const items = [...f.items];
-      items[idx] = { ...items[idx], [field]: value };
+      const next = { ...items[idx], [field]: value };
+      if (field === 'quantity_billed' || field === 'unit_price') next.amount_direct = '';
+      items[idx] = next;
       return { ...f, items };
     });
   };
@@ -372,7 +388,7 @@ export default function PurchaseBillEditorPage() {
   const onManualEnter = (idx, field) => (e) => {
     if (e.key !== 'Enter' || e.shiftKey) return;
     e.preventDefault();
-    const order = ['particulars', 'hsn_code', 'quantity_billed', 'unit', 'unit_price'];
+    const order = ['particulars', 'hsn_code', 'quantity_billed', 'unit', 'unit_price', 'amount_direct'];
     const step = order.indexOf(field);
     if (step >= 0 && step < order.length - 1) {
       const input = e.target;
@@ -390,7 +406,7 @@ export default function PurchaseBillEditorPage() {
       return;
     }
     const row = form.items[idx];
-    if (!String(row.particulars || '').trim() && !String(row.quantity_billed || '').trim()) return;
+    if (!String(row.particulars || '').trim() && !String(row.quantity_billed || '').trim() && !String(row.amount_direct || '').trim()) return;
     addLineAndFocus();
   };
 
@@ -466,6 +482,7 @@ export default function PurchaseBillEditorPage() {
     setSaving(true);
     try {
       const payload = {
+        ...(!isNew && form.internal_ref ? { internal_ref: form.internal_ref } : {}),
         bill_number: form.bill_number.trim(),
         supplier: form.supplier,
         supplier_name: form.supplier_name,
@@ -485,16 +502,20 @@ export default function PurchaseBillEditorPage() {
         igst_percent: parseFloat(form.igst_percent) || 0,
         status: form.status === 'PAID' ? 'PAID' : 'DUE',
         notes: form.notes,
-        items: items.map((row, i) => ({
-          serial_no: row.serial_no || i + 1,
-          po_item: row.po_item,
-          trim: row.trim,
-          particulars: row.particulars,
-          hsn_code: row.hsn_code,
-          quantity_billed: parseFloat(row.quantity_billed) || 0,
-          unit: row.unit || 'PCS',
-          unit_price: parseFloat(row.unit_price) || 0,
-        })),
+        items: items.map((row, i) => {
+          const direct = !row.po_item && String(row.amount_direct ?? '').trim() !== '';
+          return {
+            serial_no: row.serial_no || i + 1,
+            po_item: row.po_item,
+            trim: row.trim,
+            particulars: row.particulars,
+            hsn_code: row.hsn_code,
+            quantity_billed: parseFloat(row.quantity_billed) || 0,
+            unit: row.unit || 'PCS',
+            unit_price: parseFloat(row.unit_price) || 0,
+            ...(direct ? { total_price: parseFloat(row.amount_direct) || 0 } : {}),
+          };
+        }),
       };
       if (isNew) {
         await purchaseBillAPI.create(payload);
@@ -884,7 +905,11 @@ export default function PurchaseBillEditorPage() {
                 </TableRow>
               )}
               {form.items.map((row, idx) => {
-                const amt = (parseFloat(row.quantity_billed) || 0) * (parseFloat(row.unit_price) || 0);
+                const amt = lineAmount(row);
+                const calculated = (parseFloat(row.quantity_billed) || 0) * (parseFloat(row.unit_price) || 0);
+                const amountValue = !row.po_item && String(row.amount_direct ?? '').trim() !== ''
+                  ? row.amount_direct
+                  : (calculated ? calculated.toFixed(2) : '');
                 const ordered = parseFloat(row.quantity_ordered);
                 const prev = parseFloat(row.quantity_received_previous) || 0;
                 const billed = parseFloat(row.quantity_billed) || 0;
@@ -1015,7 +1040,20 @@ export default function PurchaseBillEditorPage() {
                       />
                     </TableCell>
                     <TableCell sx={{ ...bodyCellSx, verticalAlign: 'middle', fontWeight: 700, whiteSpace: 'nowrap', fontSize: '0.82rem', py: fromPo ? 1.25 : 0.6 }} align="right" className="font-numeric">
-                      ₹ {amt.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      {fromPo ? (
+                        <>₹ {amt.toLocaleString(undefined, { minimumFractionDigits: 2 })}</>
+                      ) : (
+                        <TextField
+                          size="small"
+                          type="number"
+                          placeholder="0.00"
+                          value={amountValue}
+                          onChange={(e) => updateLine(idx, 'amount_direct', e.target.value)}
+                          onFocus={(e) => e.target.select()}
+                          onKeyDown={onManualEnter(idx, 'amount_direct')}
+                          sx={{ width: '100%', ...compactInputSx }}
+                        />
+                      )}
                     </TableCell>
                     <TableCell sx={{ ...bodyCellSx, verticalAlign: 'middle', py: fromPo ? 1.25 : 0.6 }}>
                       <Tooltip title="Remove line">
