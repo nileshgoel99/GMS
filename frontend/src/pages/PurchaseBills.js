@@ -5,7 +5,7 @@ import {
   Dialog, DialogTitle, DialogContent, DialogActions,
   Table, TableHead, TableBody, TableRow, TableCell,
 } from '@mui/material';
-import { Add, Edit, Delete, ReceiptLong, Visibility, EventAvailable, CheckCircle } from '@mui/icons-material';
+import { Add, Edit, Delete, ReceiptLong, Visibility, EventAvailable } from '@mui/icons-material';
 import { alpha } from '@mui/material/styles';
 import { DataGrid } from '@mui/x-data-grid';
 import PageHeader from '../components/PageHeader';
@@ -183,22 +183,20 @@ export default function PurchaseBills() {
       ),
     },
     {
-      field: 'actions', headerName: '', width: 210, sortable: false, align: 'center', headerAlign: 'center',
+      field: 'actions', headerName: '', width: 280, sortable: false, align: 'center', headerAlign: 'center',
       renderCell: (p) => cell('center',
-        <Box sx={{ display: 'flex', gap: 0.25, alignItems: 'center' }}>
+        <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center' }}>
           {isOpenBill(p.row) && (
-            <Tooltip title="Mark as paid">
-              <Button
-                size="small"
-                color="success"
-                disabled={payingId === p.row.id}
-                startIcon={<CheckCircle sx={{ fontSize: 16 }} />}
-                onClick={() => markPaid(p.row)}
-                sx={{ textTransform: 'none', fontWeight: 700, minWidth: 0, px: 0.75 }}
-              >
-                Paid
-              </Button>
-            </Tooltip>
+            <Button
+              size="small"
+              variant="contained"
+              color="success"
+              disabled={payingId === p.row.id}
+              onClick={() => markPaid(p.row)}
+              sx={{ textTransform: 'none', fontWeight: 700, whiteSpace: 'nowrap', px: 1.25, py: 0.4, boxShadow: 'none' }}
+            >
+              Mark as paid
+            </Button>
           )}
           <Tooltip title="View">
             <IconButton size="small" onClick={() => setViewId(p.row.id)}>
@@ -297,10 +295,11 @@ export default function PurchaseBills() {
                         <TableCell align="right">
                           <Button
                             size="small"
+                            variant="contained"
                             color="success"
                             disabled={payingId === row.id}
                             onClick={() => markPaid(row)}
-                            sx={{ textTransform: 'none', fontWeight: 700 }}
+                            sx={{ textTransform: 'none', fontWeight: 700, whiteSpace: 'nowrap', boxShadow: 'none' }}
                           >
                             Mark as paid
                           </Button>

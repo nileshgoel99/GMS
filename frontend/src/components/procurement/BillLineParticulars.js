@@ -22,13 +22,28 @@ const expandPropertyLines = (lines) => {
 };
 
 /** Read-only trim / item display for purchase bill / PO lines. */
-export default function BillLineParticulars({ row }) {
+export default function BillLineParticulars({ row, dense = false }) {
   const parsed = parseParticulars(row.particulars);
   const name = (row.trim_name || parsed.name || row.particulars || '').trim() || '—';
   const rawProps = parsed.properties.length
     ? parsed.properties
     : (parsed.name && row.trim_name && parsed.name !== row.trim_name ? [parsed.name] : []);
   const properties = expandPropertyLines(rawProps);
+
+  if (dense) {
+    return (
+      <Box sx={{ minWidth: 0, pr: 0.5 }}>
+        <Typography sx={{ fontWeight: 700, fontSize: '0.82rem', lineHeight: 1.3, color: slate[800] }}>
+          {name}
+        </Typography>
+        {properties.length > 0 && (
+          <Typography sx={{ fontSize: '0.7rem', color: slate[500], lineHeight: 1.35, mt: 0.15 }}>
+            {properties.join(' · ')}
+          </Typography>
+        )}
+      </Box>
+    );
+  }
 
   return (
     <Box sx={{ py: 0.5, pr: 1 }}>

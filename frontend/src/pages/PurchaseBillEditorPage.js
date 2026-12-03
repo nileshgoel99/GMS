@@ -1,10 +1,10 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Box, Button, Typography, TextField, Grid, Paper,
   IconButton, Autocomplete, CircularProgress, Table, TableHead,
   TableBody, TableRow, TableCell, Divider, FormControlLabel, Radio, RadioGroup,
-  Alert, Tooltip, Chip,
+  Alert, Tooltip, Chip, InputAdornment,
 } from '@mui/material';
 import { ArrowBack, Save, Add, Delete, ReceiptLong, Search } from '@mui/icons-material';
 import { alpha } from '@mui/material/styles';
@@ -117,7 +117,7 @@ const initForm = () => ({
   igst_percent: '18',
   status: 'DUE',
   notes: '',
-  items: [],
+  items: [emptyLine(1)],
 });
 
 const syncDueDate = (prev, overrides = {}) => {
@@ -244,7 +244,10 @@ export default function PurchaseBillEditorPage() {
         const keep = new Set(catalog.map((row) => row.po_item));
         const items = replaceItems
           ? []
-          : f.items.filter((row) => !row.po_item || keep.has(row.po_item));
+          : f.items.filter((row) => {
+            if (row.po_item) return keep.has(row.po_item);
+            return Boolean(String(row.particulars || '').trim());
+          });
         return syncDueDate(f, {
           purchase_orders: selectedIds,
           purchase_order: selectedIds[0] || null,
@@ -337,6 +340,15 @@ export default function PurchaseBillEditorPage() {
     return applyRoundOff({ subtotal: sub, cgst, sgst, igst: 0 });
   }, [form.items, form.tax_mode, form.cgst_percent, form.sgst_percent, form.igst_percent]);
 
+  const itemInputRefs = useRef([]);
+  const [focusLine, setFocusLine] = useState(null);
+
+  useEffect(() => {
+    if (focusLine == null) return;
+    itemInputRefs.current[focusLine]?.focus();
+    setFocusLine(null);
+  }, [focusLine, form.items.length]);
+
   const updateLine = (idx, field, value) => {
     setForm((f) => {
       const items = [...f.items];
@@ -346,10 +358,41 @@ export default function PurchaseBillEditorPage() {
   };
 
   const addLine = () => setForm((f) => ({ ...f, items: [...f.items, emptyLine(f.items.length + 1)] }));
-  const removeLine = (idx) => setForm((f) => ({
-    ...f,
-    items: f.items.filter((_, i) => i !== idx).map((row, i) => ({ ...row, serial_no: i + 1 })),
-  }));
+  const addLineAndFocus = () => {
+    const next = form.items.length;
+    addLine();
+    setFocusLine(next);
+  };
+  const removeLine = (idx) => setForm((f) => {
+    const items = f.items.filter((_, i) => i !== idx).map((row, i) => ({ ...row, serial_no: i + 1 }));
+    const linked = (f.purchase_orders || []).length > 0;
+    if (!linked && items.length === 0) return { ...f, items: [emptyLine(1)] };
+    return { ...f, items };
+  });
+  const onManualEnter = (idx, field) => (e) => {
+    if (e.key !== 'Enter' || e.shiftKey) return;
+    e.preventDefault();
+    const order = ['particulars', 'hsn_code', 'quantity_billed', 'unit', 'unit_price'];
+    const step = order.indexOf(field);
+    if (step >= 0 && step < order.length - 1) {
+      const input = e.target;
+      const rowEl = input.closest?.('tr');
+      const inputs = rowEl ? Array.from(rowEl.querySelectorAll('textarea, input')) : [];
+      const current = inputs.indexOf(input);
+      if (current >= 0 && inputs[current + 1]) {
+        inputs[current + 1].focus();
+        inputs[current + 1].select?.();
+      }
+      return;
+    }
+    if (idx < form.items.length - 1) {
+      itemInputRefs.current[idx + 1]?.focus();
+      return;
+    }
+    const row = form.items[idx];
+    if (!String(row.particulars || '').trim() && !String(row.quantity_billed || '').trim()) return;
+    addLineAndFocus();
+  };
 
   const addCatalogLine = (row) => {
     if (!row?.po_item) return;
@@ -383,7 +426,10 @@ export default function PurchaseBillEditorPage() {
         purchase_order: null,
         purchase_orders: [],
         po_number: '',
-        items: f.items.filter((row) => !row.po_item),
+        items: (() => {
+          const manual = f.items.filter((row) => !row.po_item);
+          return manual.length ? manual : [emptyLine(1)];
+        })(),
       }));
       return;
     }
@@ -468,10 +514,38 @@ export default function PurchaseBillEditorPage() {
     '& .MuiInputBase-root': { borderRadius: 1.25, fontSize: '0.82rem' },
     '& .MuiInputBase-input': { py: 0.85, px: 1 },
   };
+  const lineInputSx = {
+    '& .MuiInputBase-root': { borderRadius: 1, fontSize: '0.82rem', height: 32, bgcolor: '#fff' },
+    '& .MuiInputBase-input': { py: 0.35, px: 1 },
+  };
+  const itemInputSx = {
+    '& .MuiInputBase-root': {
+      borderRadius: 1,
+      fontSize: '0.82rem',
+      height: 'auto',
+      alignItems: 'flex-start',
+      bgcolor: '#fff',
+      py: '6px',
+      px: '8px',
+    },
+    '& .MuiInputBase-input': {
+      p: '0 !important',
+      lineHeight: '20px',
+      height: '40px !important',
+      minHeight: '40px !important',
+      maxHeight: '40px !important',
+      overflow: 'auto !important',
+    },
+    '& textarea': { resize: 'none' },
+  };
   const compactInputSx = {
-    ...sxInput,
-    '& .MuiInputBase-root': { ...sxInput['& .MuiInputBase-root'], height: 34 },
-    '& .MuiInputBase-input': { ...sxInput['& .MuiInputBase-input'], textAlign: 'right', fontWeight: 700 },
+    ...lineInputSx,
+    '& .MuiInputBase-input': { ...lineInputSx['& .MuiInputBase-input'], textAlign: 'right', fontWeight: 700 },
+    '& input[type=number]': { MozAppearance: 'textfield' },
+    '& input[type=number]::-webkit-outer-spin-button, & input[type=number]::-webkit-inner-spin-button': {
+      WebkitAppearance: 'none',
+      margin: 0,
+    },
   };
 
   if (loading) {
@@ -503,127 +577,138 @@ export default function PurchaseBillEditorPage() {
         </Button>
       </Box>
 
-      <Paper elevation={0} sx={sectionPaperSxByIndex(0)}>
-        <Typography sx={{ ...sectionLabelSx, mb: 2, fontSize: '0.75rem' }}>Bill Details</Typography>
-
-        <Typography
-          sx={{
-            ...sectionLabelSx,
-            mb: 1,
-            mt: 0.5,
-            fontSize: '0.65rem',
-            color: slate[500],
-            borderBottom: `1px solid ${slate[100]}`,
-            pb: 0.75,
-          }}
-        >
-          Supplier & PO
-        </Typography>
-        <Grid container spacing={1.5} sx={{ mb: 2 }}>
-          <Grid item xs={12} md={6}>
-            <Autocomplete
-              multiple
-              disableCloseOnSelect
-              size="small"
-              options={poOptions}
-              value={selectedPos}
-              onChange={handlePoSelect}
-              isOptionEqualToValue={(option, value) => option.id === value.id}
-              getOptionLabel={(o) => `${o.po_number} — ${o.vendor_name || ''}`}
-              renderTags={(value, getTagProps) => value.map((option, index) => (
-                <Chip
-                  {...getTagProps({ index })}
-                  key={option.id}
-                  size="small"
-                  label={option.po_number}
-                  sx={{ fontWeight: 700, height: 22 }}
-                />
-              ))}
-              renderInput={(params) => (
-                <TextField
-                  {...params}
-                  label="Supplier POs"
-                  placeholder={selectedPos.length ? '' : 'Optional'}
-                  helperText={selectedPos.length ? 'Lines come from the selected POs' : 'Leave blank for handy items with no PO'}
-                  sx={sxInput}
-                />
-              )}
-            />
+      <Paper elevation={0} sx={{ ...sectionPaperSxByIndex(0), p: 0 }}>
+        <Box sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 1.5,
+          flexWrap: 'wrap',
+          px: 2,
+          py: 1,
+          borderBottom: `1px solid ${slate[200]}`,
+          bgcolor: alpha(accent.main, 0.045),
+        }}>
+          <Typography sx={{ ...sectionLabelSx, fontSize: '0.72rem' }}>Bill Details</Typography>
+          <Typography sx={{ fontSize: '0.72rem', color: slate[500], fontWeight: 600 }}>
+            Due date is calculated from the payment terms and bill date
+          </Typography>
+        </Box>
+        <Box sx={{ p: 1.5 }}>
+          <Grid container spacing={1.25}>
+            <Grid item xs={12} md={3}>
+              <TextField fullWidth size="small" label="Supplier Bill No. *" value={form.bill_number}
+                onChange={(e) => setForm((f) => ({ ...f, bill_number: e.target.value }))} sx={sxInput} />
+            </Grid>
+            <Grid item xs={6} sm={4} md={2}>
+              <AppDateField
+                fullWidth
+                size="small"
+                label="Bill Date"
+                InputLabelProps={{ shrink: true }}
+                value={form.bill_date}
+                onChange={(e) => setForm((f) => syncDueDate(f, {
+                  bill_date: e.target.value,
+                  received_date: e.target.value,
+                }))}
+                sx={sxInput}
+              />
+            </Grid>
+            <Grid item xs={6} sm={5} md={4}>
+              <TextField
+                fullWidth
+                size="small"
+                label="Payment Terms"
+                value={form.payment_terms}
+                onChange={(e) => setForm((f) => syncDueDate(f, { payment_terms: e.target.value }))}
+                placeholder="e.g. 30 or Net 30 days"
+                InputProps={{
+                  endAdornment: parsePaymentDays(form.payment_terms) != null ? (
+                    <InputAdornment position="end">
+                      <Typography sx={{ fontSize: '0.72rem', fontWeight: 700, color: slate[600], whiteSpace: 'nowrap' }}>
+                        {parsePaymentDays(form.payment_terms)} days
+                      </Typography>
+                    </InputAdornment>
+                  ) : null,
+                }}
+                sx={sxInput}
+              />
+            </Grid>
+            <Grid item xs={12} md={3}>
+              <TextField fullWidth size="small" label="Supplier *" value={form.supplier_name}
+                onChange={(e) => setForm((f) => ({ ...f, supplier_name: e.target.value }))} sx={sxInput} />
+            </Grid>
+            <Grid item xs={12} md={9}>
+              <Autocomplete
+                multiple
+                disableCloseOnSelect
+                size="small"
+                options={poOptions}
+                value={selectedPos}
+                onChange={handlePoSelect}
+                isOptionEqualToValue={(option, value) => option.id === value.id}
+                getOptionLabel={(o) => `${o.po_number} — ${o.vendor_name || ''}`}
+                renderTags={(value, getTagProps) => value.map((option, index) => (
+                  <Chip
+                    {...getTagProps({ index })}
+                    key={option.id}
+                    size="small"
+                    label={option.po_number}
+                    sx={{ fontWeight: 700, height: 22 }}
+                  />
+                ))}
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    label="Supplier POs"
+                    placeholder={selectedPos.length ? '' : 'Optional — leave blank for handy items'}
+                    sx={sxInput}
+                  />
+                )}
+              />
+            </Grid>
+            <Grid item xs={12} sm={4} md={3}>
+              <TextField
+                fullWidth
+                size="small"
+                label="Payment Due"
+                value={formatDateDMY(form.due_date)}
+                InputProps={{ readOnly: true }}
+                sx={{
+                  ...sxInput,
+                  '& .MuiInputBase-root': {
+                    ...sxInput['& .MuiInputBase-root'],
+                    bgcolor: slate[50],
+                    fontWeight: 700,
+                  },
+                }}
+              />
+            </Grid>
           </Grid>
-          <Grid item xs={12} sm={6} md={4}>
-            <TextField fullWidth size="small" label="Supplier *" value={form.supplier_name}
-              onChange={(e) => setForm((f) => ({ ...f, supplier_name: e.target.value }))} sx={sxInput} />
-          </Grid>
-          <Grid item xs={12} sm={6} md={4}>
-            <TextField
-              fullWidth
-              size="small"
-              label="Payment Terms"
-              value={form.payment_terms}
-              onChange={(e) => setForm((f) => syncDueDate(f, { payment_terms: e.target.value }))}
-              placeholder="e.g. Net 30 days"
-              helperText={
-                parsePaymentDays(form.payment_terms) != null
-                  ? `${parsePaymentDays(form.payment_terms)} days from bill date · fixed for this supplier`
-                  : 'Filled from this supplier’s saved payment terms'
-              }
-              sx={sxInput}
-            />
-          </Grid>
-        </Grid>
-
-        <Typography
-          sx={{
-            ...sectionLabelSx,
-            mb: 1,
-            mt: 0.5,
-            fontSize: '0.65rem',
-            color: slate[500],
-            borderBottom: `1px solid ${slate[100]}`,
-            pb: 0.75,
-          }}
-        >
-          Document
-        </Typography>
-        <Grid container spacing={1.5}>
-          <Grid item xs={12} sm={6} md={4}>
-            <TextField fullWidth size="small" label="Supplier Bill No. *" value={form.bill_number}
-              onChange={(e) => setForm((f) => ({ ...f, bill_number: e.target.value }))} sx={sxInput} />
-          </Grid>
-          <Grid item xs={12} sm={6} md={4}>
-            <AppDateField
-              fullWidth
-              size="small"
-              label="Bill Date"
-              InputLabelProps={{ shrink: true }}
-              value={form.bill_date}
-              onChange={(e) => setForm((f) => syncDueDate(f, {
-                bill_date: e.target.value,
-                received_date: e.target.value,
-              }))}
-              sx={sxInput}
-            />
-          </Grid>
-          <Grid item xs={12} sm={6} md={4}>
-            <TextField
-              fullWidth
-              size="small"
-              label="Payment Due Date"
-              value={formatDateDMY(form.due_date)}
-              InputProps={{ readOnly: true }}
-              helperText="From payment terms and bill date"
-              sx={sxInput}
-            />
-          </Grid>
-        </Grid>
+        </Box>
       </Paper>
 
-      <Paper elevation={0} sx={{ ...sectionPaperSxByIndex(1), mt: 2 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5, gap: 1, flexWrap: 'wrap' }}>
-          <Typography sx={{ ...sectionLabelSx, fontSize: '0.75rem' }}>Line Items</Typography>
+      <Paper elevation={0} sx={{ ...sectionPaperSxByIndex(1), mt: 2, p: 0 }}>
+        <Box sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 1,
+          flexWrap: 'wrap',
+          px: 2,
+          py: 1,
+          borderBottom: `1px solid ${slate[200]}`,
+          bgcolor: alpha(accent.main, 0.045),
+        }}>
+          <Typography sx={{ ...sectionLabelSx, fontSize: '0.72rem' }}>Line Items</Typography>
+          <Typography sx={{ fontSize: '0.72rem', color: slate[500], fontWeight: 600 }}>
+            {hasLinkedPos
+              ? 'Search the PO and add only the lines you received'
+              : 'Enter moves to the next field. Enter on Rate adds a line'}
+          </Typography>
           {!hasLinkedPos && (
-            <Button size="small" variant="contained" startIcon={<Add />} onClick={addLine} sx={{ textTransform: 'none', fontWeight: 700 }}>
-              Add Line
+            <Button size="small" startIcon={<Add />} onClick={addLineAndFocus} sx={{ textTransform: 'none', fontWeight: 700 }}>
+              Add line
             </Button>
           )}
           {hasLinkedPos && availableCatalog.length > 0 && (
@@ -637,6 +722,7 @@ export default function PurchaseBillEditorPage() {
           )}
         </Box>
 
+        <Box sx={{ p: 1.5 }}>
         {hasLinkedPos && (
           <Box
             sx={{
@@ -760,23 +846,35 @@ export default function PurchaseBillEditorPage() {
         )}
 
         <Box sx={{ overflowX: 'auto', border: `1px solid ${slate[200]}`, borderRadius: 1.5 }}>
-          <Table size="small" sx={{ minWidth: 880 }}>
+          <Table size="small" sx={{ width: '100%', minWidth: 920, tableLayout: 'fixed' }}>
+            <colgroup>
+              <col style={{ width: 44 }} />
+              <col style={{ width: 'calc((100% - 696px) * 0.75)' }} />
+              <col style={{ width: 148 }} />
+              <col style={{ width: 112 }} />
+              <col style={{ width: 28 }} />
+              <col style={{ width: 88 }} />
+              <col style={{ width: 112 }} />
+              <col style={{ width: 'calc(120px + (100% - 696px) * 0.25)' }} />
+              <col style={{ width: 44 }} />
+            </colgroup>
             <TableHead>
               <TableRow sx={{ bgcolor: alpha(slate[50], 0.9) }}>
-                <TableCell sx={{ ...headCellSx, width: 36 }}>#</TableCell>
-                <TableCell sx={{ ...headCellSx, width: 220, maxWidth: 220 }}>Item</TableCell>
-                <TableCell sx={{ ...headCellSx, width: 72 }}>HSN</TableCell>
-                <TableCell sx={{ ...headCellSx, width: 130 }} align="right">Quantity</TableCell>
-                <TableCell sx={{ ...headCellSx, width: 56 }}>Unit</TableCell>
-                <TableCell sx={{ ...headCellSx, width: 88 }} align="right">Rate</TableCell>
-                <TableCell sx={{ ...headCellSx, width: 96 }} align="right">Amount</TableCell>
-                <TableCell sx={{ ...headCellSx, width: 40 }} />
+                <TableCell sx={headCellSx}>#</TableCell>
+                <TableCell sx={headCellSx}>Item</TableCell>
+                <TableCell sx={headCellSx}>HSN</TableCell>
+                <TableCell sx={headCellSx} align="right">Quantity</TableCell>
+                <TableCell sx={{ ...headCellSx, px: 0 }} />
+                <TableCell sx={{ ...headCellSx, pl: 1.5 }}>Unit</TableCell>
+                <TableCell sx={headCellSx} align="right">Rate</TableCell>
+                <TableCell sx={headCellSx} align="right">Amount</TableCell>
+                <TableCell sx={headCellSx} />
               </TableRow>
             </TableHead>
             <TableBody>
               {form.items.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={8} sx={{ py: 3, textAlign: 'center' }}>
+                  <TableCell colSpan={9} sx={{ py: 3, textAlign: 'center' }}>
                     <Typography sx={{ fontSize: '0.85rem', color: slate[500] }}>
                       {hasLinkedPos
                         ? 'No lines yet — search above and pick the items you received.'
@@ -797,43 +895,57 @@ export default function PurchaseBillEditorPage() {
 
                 return (
                   <TableRow key={row.po_item || idx} hover sx={{ '&:last-child td': { borderBottom: 0 } }}>
-                    <TableCell sx={{ ...bodyCellSx, color: slate[500], fontWeight: 700, fontSize: '0.8rem' }}>
+                    <TableCell sx={{ ...bodyCellSx, verticalAlign: fromPo ? 'top' : 'middle', color: slate[500], fontWeight: 700, fontSize: '0.8rem', py: fromPo ? 1.25 : 0.6 }}>
                       {row.serial_no || idx + 1}
                     </TableCell>
-                    <TableCell sx={{ ...bodyCellSx, width: fromPo ? 220 : 280, maxWidth: fromPo ? 220 : 360 }}>
+                    <TableCell sx={{ ...bodyCellSx, verticalAlign: fromPo ? 'top' : 'middle', py: fromPo ? 1 : 0.6 }}>
                       {row.po_number && (
-                        <Typography sx={{ fontSize: '0.65rem', fontWeight: 800, color: slate[500], letterSpacing: '0.04em' }}>
+                        <Typography sx={{ fontSize: '0.62rem', fontWeight: 800, color: slate[500], letterSpacing: '0.04em', mb: 0.15 }}>
                           {row.po_number}
                         </Typography>
                       )}
                       {fromPo ? (
-                        <BillLineParticulars row={row} />
+                        <BillLineParticulars row={row} dense />
                       ) : (
                         <TextField
                           size="small"
                           fullWidth
                           multiline
+                          rows={2}
                           minRows={2}
-                          placeholder="Item name and details"
+                          maxRows={2}
+                          placeholder="Item"
                           value={row.particulars}
+                          inputRef={(el) => { itemInputRefs.current[idx] = el; }}
                           onChange={(e) => updateLine(idx, 'particulars', e.target.value)}
-                          sx={sxInput}
+                          onKeyDown={onManualEnter(idx, 'particulars')}
+                          sx={itemInputSx}
                         />
                       )}
                     </TableCell>
-                    <TableCell sx={{ ...bodyCellSx, fontSize: '0.78rem', fontWeight: 600, color: slate[700] }}>
+                    <TableCell sx={{ ...bodyCellSx, verticalAlign: fromPo ? 'top' : 'middle', fontSize: '0.78rem', fontWeight: 600, color: slate[700], py: fromPo ? 1.25 : 0.6 }}>
                       {fromPo ? (row.hsn_code || '—') : (
                         <TextField
                           size="small"
+                          fullWidth
                           placeholder="HSN"
                           value={row.hsn_code}
+                          inputProps={{ maxLength: 8, inputMode: 'numeric' }}
                           onChange={(e) => updateLine(idx, 'hsn_code', e.target.value)}
-                          sx={{ width: 88, ...sxInput }}
+                          onKeyDown={onManualEnter(idx, 'hsn_code')}
+                          sx={{
+                            ...lineInputSx,
+                            '& .MuiInputBase-input': {
+                              ...lineInputSx['& .MuiInputBase-input'],
+                              letterSpacing: '0.04em',
+                              fontVariantNumeric: 'tabular-nums',
+                            },
+                          }}
                         />
                       )}
                     </TableCell>
-                    <TableCell sx={{ ...bodyCellSx, textAlign: 'right' }}>
-                      <Box sx={{ display: 'inline-block', minWidth: 108, textAlign: 'right' }}>
+                    <TableCell sx={{ ...bodyCellSx, verticalAlign: fromPo ? 'top' : 'middle', textAlign: 'right', py: fromPo ? 1.25 : 0.6, pr: 1 }}>
+                      <Box sx={{ textAlign: 'right' }}>
                         {fromPo && !Number.isNaN(ordered) && (
                           <Typography sx={{ fontSize: '0.68rem', color: slate[500], mb: 0.35 }}>
                             Ordered{' '}
@@ -848,6 +960,7 @@ export default function PurchaseBillEditorPage() {
                           placeholder="0"
                           value={row.quantity_billed}
                           onChange={(e) => updateLine(idx, 'quantity_billed', e.target.value)}
+                          onKeyDown={fromPo ? undefined : onManualEnter(idx, 'quantity_billed')}
                           sx={{ width: '100%', ...compactInputSx }}
                         />
                         {fromPo && (
@@ -877,30 +990,34 @@ export default function PurchaseBillEditorPage() {
                         )}
                       </Box>
                     </TableCell>
-                    <TableCell sx={{ ...bodyCellSx, fontSize: '0.78rem', fontWeight: 600 }}>
+                    <TableCell sx={{ ...bodyCellSx, px: 0 }} />
+                    <TableCell sx={{ ...bodyCellSx, verticalAlign: fromPo ? 'top' : 'middle', fontSize: '0.78rem', fontWeight: 600, py: fromPo ? 1.25 : 0.6, pl: 1.5 }}>
                       {fromPo ? (row.unit || '—') : (
                         <TextField
                           size="small"
+                          fullWidth
                           placeholder="PCS"
                           value={row.unit}
                           onChange={(e) => updateLine(idx, 'unit', e.target.value)}
-                          sx={{ width: 72, ...sxInput }}
+                          onKeyDown={onManualEnter(idx, 'unit')}
+                          sx={lineInputSx}
                         />
                       )}
                     </TableCell>
-                    <TableCell sx={bodyCellSx}>
+                    <TableCell sx={{ ...bodyCellSx, verticalAlign: 'middle', py: fromPo ? 1.25 : 0.6 }}>
                       <TextField
                         size="small"
                         type="number"
                         value={row.unit_price}
                         onChange={(e) => updateLine(idx, 'unit_price', e.target.value)}
+                        onKeyDown={fromPo ? undefined : onManualEnter(idx, 'unit_price')}
                         sx={{ width: '100%', ...compactInputSx }}
                       />
                     </TableCell>
-                    <TableCell sx={{ ...bodyCellSx, fontWeight: 700, whiteSpace: 'nowrap', fontSize: '0.82rem' }} align="right" className="font-numeric">
+                    <TableCell sx={{ ...bodyCellSx, verticalAlign: 'middle', fontWeight: 700, whiteSpace: 'nowrap', fontSize: '0.82rem', py: fromPo ? 1.25 : 0.6 }} align="right" className="font-numeric">
                       ₹ {amt.toLocaleString(undefined, { minimumFractionDigits: 2 })}
                     </TableCell>
-                    <TableCell sx={bodyCellSx}>
+                    <TableCell sx={{ ...bodyCellSx, verticalAlign: 'middle', py: fromPo ? 1.25 : 0.6 }}>
                       <Tooltip title="Remove line">
                         <IconButton size="small" color="error" onClick={() => removeLine(idx)}>
                           <Delete fontSize="small" />
@@ -912,6 +1029,7 @@ export default function PurchaseBillEditorPage() {
               })}
             </TableBody>
           </Table>
+        </Box>
         </Box>
       </Paper>
 
