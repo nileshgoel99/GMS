@@ -94,7 +94,7 @@ const chipRowStyle = (theme, index) => {
   };
 };
 
-const SectionCard = ({ title, subtitle, children, accent, headerIcon, textured = false }) => {
+const SectionCard = ({ title, subtitle, children, accent, headerIcon, textured = false, fill = false }) => {
   const theme = useTheme();
   const accentColor = theme.palette[accent]?.main || theme.palette.primary.main;
   return (
@@ -132,7 +132,7 @@ const SectionCard = ({ title, subtitle, children, accent, headerIcon, textured =
         },
       }}
     >
-      <Box sx={{ p: { xs: 2.25, sm: 2.75 }, pl: { xs: 2.5, sm: 2.75 } }}>
+      <Box sx={{ p: { xs: 2.25, sm: 2.75 }, pl: { xs: 2.5, sm: 2.75 }, height: fill ? '100%' : undefined, display: fill ? 'flex' : 'block', flexDirection: 'column' }}>
         <Stack direction="row" alignItems="flex-start" justifyContent="space-between" gap={2}>
           <Box sx={{ minWidth: 0, display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>
             {headerIcon ? (
@@ -172,7 +172,7 @@ const SectionCard = ({ title, subtitle, children, accent, headerIcon, textured =
             </Box>
           </Box>
         </Stack>
-        <Box sx={{ mt: 2 }}>{children}</Box>
+        <Box sx={{ mt: 2, ...(fill && { flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }) }}>{children}</Box>
       </Box>
     </Paper>
   );
@@ -304,73 +304,86 @@ const StatusRows = ({ data }) => {
   );
 };
 
-const DispatchPlanCard = ({ count, onClick }) => {
+const MetricButton = ({ accent = 'info', icon, value, label, onClick }) => {
   const theme = useTheme();
+  const main = theme.palette[accent]?.main || theme.palette.primary.main;
+  const dark = theme.palette[accent]?.dark || main;
   return (
-    <SectionCard
-      title="Dispatch planned in next 30 days"
-      subtitle="Stays open until a packing list or invoice is uploaded"
-      accent="warning"
-      headerIcon={<LocalShipping sx={{ fontSize: 22 }} />}
+    <Box
+      component="button"
+      type="button"
+      onClick={onClick}
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 2,
+        py: 1.5,
+        px: 1.75,
+        width: '100%',
+        textAlign: 'left',
+        borderRadius: '10px',
+        bgcolor: alpha(main, 0.08),
+        border: `1px solid ${alpha(main, 0.22)}`,
+        cursor: 'pointer',
+        font: 'inherit',
+        fontFamily: 'inherit',
+        transition: 'transform 0.15s ease, box-shadow 0.15s ease',
+        '&:hover': { transform: 'translateY(-1px)', boxShadow: '0 4px 12px rgba(0,0,0,0.06)' },
+        '&:focus-visible': { outline: `2px solid ${main}`, outlineOffset: 2 },
+      }}
     >
-      <Box
-        component="button"
-        type="button"
-        onClick={onClick}
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 2,
-          py: 1.5,
-          px: 1.75,
-          width: '100%',
-          textAlign: 'left',
-          borderRadius: '10px',
-          bgcolor: alpha(theme.palette.warning.main, 0.08),
-          border: `1px solid ${alpha(theme.palette.warning.main, 0.28)}`,
-          cursor: 'pointer',
-          font: 'inherit',
-          fontFamily: 'inherit',
-          transition: 'transform 0.15s ease, box-shadow 0.15s ease',
-          '&:hover': { transform: 'translateY(-1px)', boxShadow: '0 4px 12px rgba(0,0,0,0.06)' },
-          '&:focus-visible': { outline: `2px solid ${theme.palette.warning.main}`, outlineOffset: 2 },
-        }}
-      >
-        <Stack direction="row" spacing={2} alignItems="center" sx={{ flex: 1, minWidth: 0 }}>
-          <Box
-            sx={{
-              width: 56,
-              height: 56,
-              borderRadius: '12px',
-              display: 'grid',
-              placeItems: 'center',
-              flexShrink: 0,
-              bgcolor: alpha(theme.palette.warning.main, 0.14),
-              border: `1px solid ${alpha(theme.palette.warning.main, 0.35)}`,
-              color: 'warning.dark',
-            }}
+      <Stack direction="row" spacing={2} alignItems="center" sx={{ flex: 1, minWidth: 0 }}>
+        <Box
+          sx={{
+            width: 56,
+            height: 56,
+            borderRadius: '12px',
+            display: 'grid',
+            placeItems: 'center',
+            flexShrink: 0,
+            bgcolor: alpha(main, 0.14),
+            border: `1px solid ${alpha(main, 0.32)}`,
+            color: dark,
+          }}
+        >
+          {icon}
+        </Box>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography
+            variant="h3"
+            className="font-numeric"
+            sx={{ fontWeight: 600, letterSpacing: '-0.03em', lineHeight: 1, color: dark }}
           >
-            <LocalShipping sx={{ fontSize: 30 }} />
-          </Box>
-          <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Typography
-              variant="h3"
-              className="font-numeric"
-              sx={{ fontWeight: 600, letterSpacing: '-0.03em', lineHeight: 1, color: 'warning.dark' }}
-            >
-              {count}
-            </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, fontWeight: 400 }}>
-              PI(s) with ex-factory in the next 30 days
-            </Typography>
-          </Box>
-        </Stack>
-        <ChevronRight sx={{ fontSize: 20, color: 'text.disabled', flexShrink: 0 }} />
-      </Box>
-    </SectionCard>
+            {value}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, fontWeight: 400 }}>
+            {label}
+          </Typography>
+        </Box>
+      </Stack>
+      <ChevronRight sx={{ fontSize: 20, color: 'text.disabled', flexShrink: 0 }} />
+    </Box>
   );
 };
+
+const DispatchPlanCard = ({ count, onClick }) => (
+  <SectionCard
+    fill
+    title="Dispatch planned in next 30 days"
+    subtitle="Stays open until a packing list or invoice is uploaded"
+    accent="warning"
+    headerIcon={<LocalShipping sx={{ fontSize: 22 }} />}
+  >
+    <MetricButton
+      accent="warning"
+      icon={<LocalShipping sx={{ fontSize: 30 }} />}
+      value={count}
+      label="PI(s) with ex-factory in the next 30 days"
+      onClick={onClick}
+    />
+  </SectionCard>
+);
 
 const Dashboard = () => {
   const theme = useTheme();
@@ -459,9 +472,7 @@ const Dashboard = () => {
   }
 
   const showOrders = hasModuleAccess(user, 'pi') || dashboardRole === 'ADMIN';
-  const showInventory = hasModuleAccess(user, 'inventory') || dashboardRole === 'ADMIN';
   const showProcurement = hasModuleAccess(user, 'supplier_po') || dashboardRole === 'ADMIN';
-  const showProduction = hasModuleAccess(user, 'production') || dashboardRole === 'ADMIN';
   const showReceivables = hasModuleAccess(user, 'sales') || dashboardRole === 'ADMIN';
   const showPayables = hasModuleAccess(user, 'purchase_bills') || dashboardRole === 'ADMIN';
   const showDispatchPlan = dashboardRole === 'ADMIN'
@@ -669,110 +680,56 @@ const Dashboard = () => {
       );
     }
 
-    // ADMIN — full plant dashboard
+    // ADMIN — the four plant cards
+    const monthLabel = stats.procurement.current_month || stats.paymentDue.current_month || 'this month';
     return (
-      <>
-        <Grid container spacing={{ xs: 2, sm: 2.5 }} sx={{ mb: { xs: 2, sm: 2.5 } }}>
-          {showOrders ? (
-            <Grid item xs={12} sm={6} lg={3}>
-              <StatCard accent="info" title="Active orders" value={stats.orders.total_orders || 0} subtitle="PI records in the system" icon={<Assignment sx={{ fontSize: 24 }} />} onClick={() => setActiveOrdersOpen(true)} />
-            </Grid>
-          ) : null}
-          {showInventory ? (
-            <Grid item xs={12} sm={6} lg={3}>
-              <StatCard accent="success" title="Inventory SKUs" value={stats.inventory.total_items || 0} subtitle="Tracked materials and trims" icon={<Inventory2 sx={{ fontSize: 24 }} />} />
-            </Grid>
-          ) : null}
-          {showProcurement ? (
-            <Grid item xs={12} sm={6} lg={3}>
-              <StatCard accent="warning" title="Purchase orders" value={stats.procurement.total_pos || 0} subtitle="Vendor commitments and receipts" icon={<ShoppingCart sx={{ fontSize: 24 }} />} onClick={() => setPurchaseOrdersOpen(true)} />
-            </Grid>
-          ) : null}
-          {showProduction ? (
-            <Grid item xs={12} sm={6} lg={3}>
-              <StatCard accent="secondary" title="Production issues" value={stats.production.total_issues || 0} subtitle="Shop-floor material releases" icon={<Factory sx={{ fontSize: 24 }} />} />
-            </Grid>
-          ) : null}
-        </Grid>
-
-        {(showReceivables || showPayables || showProcurement) ? (
-          <Grid container spacing={{ xs: 2, sm: 2.5 }} sx={{ mb: { xs: 2, sm: 2.5 } }}>
-            {(showReceivables || showPayables) ? (
-              <Grid item xs={12} md={6}>
-                <SectionCard title="Cash Flow — Due This Month" subtitle={`${stats.procurement.current_month || stats.paymentDue.current_month || 'Current month'} · Receivables and payables`} accent="primary" headerIcon={<AccountBalance sx={{ fontSize: 22 }} />}>
-                  <Stack spacing={1.5}>
-                    {showReceivables ? (
-                      <PaymentDueRow icon={<AccountBalanceWallet sx={{ fontSize: 22 }} />} iconBg={alpha('#059669', 0.07)} iconColor="#047857" borderColor={alpha('#059669', 0.22)} title="Receivables — To Be Collected" description="Sales entries with balance due for collection this month" amount={formatCurrency(stats.paymentDue.payments_due_to_collect?.total_amount, 'USD')} count={stats.paymentDue.payments_due_to_collect?.count || 0} countLabel="order(s)" onClick={() => setReceivablesOpen(true)} />
-                    ) : null}
-                    {showPayables ? (
-                      <PaymentDueRow icon={<Payments sx={{ fontSize: 22 }} />} iconBg={alpha(theme.palette.error.main, 0.07)} iconColor={theme.palette.error.dark} borderColor={alpha(theme.palette.error.main, 0.22)} title="Payables — To Be Paid" description="Purchase bills for material received — balance due this month" amount={formatCurrency(payablesDue.payments_due_to_pay?.total_amount)} count={payablesDue.payments_due_to_pay?.count || 0} countLabel="bill(s)" onClick={() => setPayablesOpen(true)} />
-                    ) : null}
-                  </Stack>
-                </SectionCard>
-              </Grid>
-            ) : null}
-            {showProcurement ? (
-              <Grid item xs={12} md={6}>
-                <SectionCard title="POs incoming this month" subtitle={`Week-wise deliveries in ${stats.procurement.current_month || 'this month'}`} accent="info" headerIcon={<LocalShipping sx={{ fontSize: 22 }} />} textured>
-                  <Box component="button" type="button" onClick={() => setDueToReceiveOpen(true)} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, py: 1.5, px: 1.75, width: '100%', textAlign: 'left', borderRadius: '10px', bgcolor: alpha('#fff', 0.55), backgroundImage: `repeating-linear-gradient(-12deg, ${alpha(theme.palette.info.main, 0.09)} 0 1px, transparent 1px 8px), radial-gradient(circle at 1px 1px, ${alpha(theme.palette.info.main, 0.28)} 1px, transparent 0)`, backgroundSize: 'auto, 14px 14px', border: `1px solid ${alpha(theme.palette.info.main, 0.22)}`, cursor: 'pointer', font: 'inherit', fontFamily: 'inherit', transition: 'transform 0.15s ease, box-shadow 0.15s ease', '&:hover': { transform: 'translateY(-1px)', boxShadow: '0 4px 12px rgba(0,0,0,0.06)' }, '&:focus-visible': { outline: `2px solid ${theme.palette.info.main}`, outlineOffset: 2 } }}>
-                    <Stack direction="row" spacing={2} alignItems="center" sx={{ flex: 1, minWidth: 0 }}>
-                      <Box sx={{ width: 56, height: 56, borderRadius: '12px', display: 'grid', placeItems: 'center', flexShrink: 0, bgcolor: alpha(theme.palette.info.main, 0.12), border: `1px solid ${alpha(theme.palette.info.main, 0.35)}`, color: 'info.dark' }}>
-                        <LocalShipping sx={{ fontSize: 30 }} />
-                      </Box>
-                      <Box sx={{ flex: 1, minWidth: 0 }}>
-                        <Typography variant="h3" className="font-numeric" sx={{ fontWeight: 600, letterSpacing: '-0.03em', lineHeight: 1, color: 'info.dark' }}>
-                          {stats.procurement.pos_due_to_receive?.count || 0}
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, fontWeight: 400 }}>
-                          supplier PO(s) incoming this month
-                        </Typography>
-                      </Box>
-                    </Stack>
-                    <ChevronRight sx={{ fontSize: 20, color: 'text.disabled', flexShrink: 0 }} />
-                  </Box>
-                </SectionCard>
-              </Grid>
-            ) : null}
+      <Grid container spacing={{ xs: 2, sm: 2.5 }}>
+        {showOrders ? (
+          <Grid item xs={12} md={6}>
+            <SectionCard fill title="Active orders" subtitle="Proforma invoices in the system" accent="info" headerIcon={<Assignment sx={{ fontSize: 22 }} />}>
+              <MetricButton
+                accent="info"
+                icon={<Assignment sx={{ fontSize: 30 }} />}
+                value={stats.orders.total_orders || 0}
+                label="PI records in the system"
+                onClick={() => setActiveOrdersOpen(true)}
+              />
+            </SectionCard>
           </Grid>
         ) : null}
-
         {showDispatchPlan ? (
-          <Grid container spacing={{ xs: 2, sm: 2.5 }} sx={{ mb: { xs: 2, sm: 2.5 } }}>
-            <Grid item xs={12} md={6}>
-              <DispatchPlanCard count={dispatchPlan.count || 0} onClick={() => setDispatchOpen(true)} />
-            </Grid>
+          <Grid item xs={12} md={6}>
+            <DispatchPlanCard count={dispatchPlan.count || 0} onClick={() => setDispatchOpen(true)} />
           </Grid>
         ) : null}
-
-        <Grid container spacing={{ xs: 2, sm: 2.5 }}>
-          {showOrders ? (
-            <Grid item xs={12} md={6}>
-              <SectionCard title="Orders by status" subtitle="Pipeline distribution across PI lifecycle" accent="info">
-                <StatusRows data={stats.orders.by_status} />
-              </SectionCard>
-            </Grid>
-          ) : null}
-          {showInventory ? (
-            <Grid item xs={12} md={6}>
-              <MaterialsRiskCard theme={theme} count={stats.inventory.low_stock_items || 0} />
-            </Grid>
-          ) : null}
-          {showProcurement ? (
-            <Grid item xs={12} md={6}>
-              <SectionCard title="Procurement health" subtitle="PO distribution by operational state" accent="warning">
-                <StatusRows data={stats.procurement.by_status} />
-              </SectionCard>
-            </Grid>
-          ) : null}
-          {showProduction ? (
-            <Grid item xs={12} md={6}>
-              <SectionCard title="Production movement" subtitle="Issues tracked through the shop floor" accent="secondary">
-                <StatusRows data={stats.production.by_status} />
-              </SectionCard>
-            </Grid>
-          ) : null}
-        </Grid>
-      </>
+        {(showReceivables || showPayables) ? (
+          <Grid item xs={12} md={6}>
+            <SectionCard title="Cash Flow — Due This Month" subtitle={`${monthLabel} · Receivables and payables`} accent="primary" headerIcon={<AccountBalance sx={{ fontSize: 22 }} />}>
+              <Stack spacing={1.5}>
+                {showReceivables ? (
+                  <PaymentDueRow icon={<AccountBalanceWallet sx={{ fontSize: 22 }} />} iconBg={alpha('#059669', 0.07)} iconColor="#047857" borderColor={alpha('#059669', 0.22)} title="Receivables — To Be Collected" description="Sales entries with balance due for collection this month" amount={formatCurrency(stats.paymentDue.payments_due_to_collect?.total_amount, 'USD')} count={stats.paymentDue.payments_due_to_collect?.count || 0} countLabel="order(s)" onClick={() => setReceivablesOpen(true)} />
+                ) : null}
+                {showPayables ? (
+                  <PaymentDueRow icon={<Payments sx={{ fontSize: 22 }} />} iconBg={alpha(theme.palette.error.main, 0.07)} iconColor={theme.palette.error.dark} borderColor={alpha(theme.palette.error.main, 0.22)} title="Payables — To Be Paid" description="Purchase bills for material received — balance due this month" amount={formatCurrency(payablesDue.payments_due_to_pay?.total_amount)} count={payablesDue.payments_due_to_pay?.count || 0} countLabel="bill(s)" onClick={() => setPayablesOpen(true)} />
+                ) : null}
+              </Stack>
+            </SectionCard>
+          </Grid>
+        ) : null}
+        {showProcurement ? (
+          <Grid item xs={12} md={6}>
+            <SectionCard title="POs incoming this month" subtitle={`Week-wise deliveries in ${monthLabel}`} accent="info" headerIcon={<LocalShipping sx={{ fontSize: 22 }} />}>
+              <MetricButton
+                accent="info"
+                icon={<LocalShipping sx={{ fontSize: 30 }} />}
+                value={stats.procurement.pos_due_to_receive?.count || 0}
+                label="supplier PO(s) incoming this month"
+                onClick={() => setDueToReceiveOpen(true)}
+              />
+            </SectionCard>
+          </Grid>
+        ) : null}
+      </Grid>
     );
   };
 
