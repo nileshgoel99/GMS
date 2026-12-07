@@ -3,7 +3,7 @@ import {
   Dialog, DialogContent,
   Box, Button, Typography, Chip, IconButton, Alert, CircularProgress,
 } from '@mui/material';
-import { Close, LocalShipping, UploadFile } from '@mui/icons-material';
+import { Close, ExpandMore, LocalShipping, UploadFile } from '@mui/icons-material';
 import { alpha, useTheme } from '@mui/material/styles';
 import { formatDateDMY } from '../../utils/formatDate';
 import { slate } from '../../theme/appTheme';
@@ -33,11 +33,13 @@ export default function DispatchPlannedModal({ open, onClose, items = [], onDisp
   const accent = theme.palette.warning.dark;
   const [rows, setRows] = useState(items);
   const [uploadingId, setUploadingId] = useState(null);
+  const [openId, setOpenId] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (open) {
       setRows(items);
+      setOpenId(null);
       setError('');
     }
   }, [open, items]);
@@ -161,61 +163,177 @@ export default function DispatchPlannedModal({ open, onClose, items = [], onDisp
             {rows.map((row) => {
               const tone = daysColor(row.days_remaining);
               const busy = uploadingId === row.id;
+              const lines = Array.isArray(row.lines) ? row.lines : [];
+              const expanded = openId === row.id;
+              const itemCount = lines.length;
               return (
                 <Box
                   key={row.id}
                   sx={{
-                    display: 'flex',
-                    alignItems: { xs: 'stretch', sm: 'center' },
-                    flexDirection: { xs: 'column', sm: 'row' },
-                    gap: 1.5,
-                    p: 1.5,
                     borderRadius: '10px',
-                    border: `1px solid ${slate[200]}`,
+                    border: `1px solid ${expanded ? alpha(theme.palette.warning.main, 0.45) : slate[200]}`,
                     bgcolor: '#fff',
+                    overflow: 'hidden',
                   }}
                 >
-                  <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography sx={{ fontWeight: 700, color: slate[900] }}>
-                      {row.pi_number}
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-                      {[row.client_name, row.buyer_po_number].filter(Boolean).join(' · ')}
-                    </Typography>
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
-                      Ex-factory {formatDateDMY(row.ex_factory_date)}
-                      {row.garment_type ? ` · ${row.garment_type}` : ''}
-                    </Typography>
-                  </Box>
-                  <Chip
-                    label={daysLabel(row.days_remaining)}
-                    color={tone}
-                    size="small"
-                    sx={{ fontWeight: 700, alignSelf: { xs: 'flex-start', sm: 'center' } }}
-                  />
-                  <Box sx={{ display: 'flex', gap: 1, flexShrink: 0 }}>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      startIcon={busy ? <CircularProgress size={14} color="inherit" /> : <UploadFile />}
-                      disabled={Boolean(uploadingId)}
-                      onClick={() => chooseFile(row, 'PACKING_LIST')}
-                      sx={{ textTransform: 'none', fontWeight: 700 }}
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      alignItems: { xs: 'stretch', sm: 'center' },
+                      flexDirection: { xs: 'column', sm: 'row' },
+                      gap: 1.5,
+                      p: 1.5,
+                    }}
+                  >
+                    <Box
+                      component="button"
+                      type="button"
+                      onClick={() => setOpenId(expanded ? null : row.id)}
+                      aria-expanded={expanded}
+                      sx={{
+                        flex: 1,
+                        minWidth: 0,
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: 1,
+                        p: 0,
+                        border: 0,
+                        bgcolor: 'transparent',
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        font: 'inherit',
+                        fontFamily: 'inherit',
+                      }}
                     >
-                      Packing list
-                    </Button>
-                    <Button
+                      <ExpandMore
+                        sx={{
+                          mt: 0.25,
+                          color: accent,
+                          transform: expanded ? 'rotate(180deg)' : 'none',
+                          transition: 'transform 0.15s ease',
+                        }}
+                      />
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography sx={{ fontWeight: 700, color: slate[900] }}>
+                          {row.pi_number}
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+                          {[row.client_name, row.buyer_po_number].filter(Boolean).join(' · ')}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                          Ex-factory {formatDateDMY(row.ex_factory_date)}
+                          {itemCount ? ` · ${itemCount} item${itemCount === 1 ? '' : 's'}` : ''}
+                          {row.quantity ? ` · ${Number(row.quantity).toLocaleString()} pcs` : ''}
+                        </Typography>
+                      </Box>
+                    </Box>
+                    <Chip
+                      label={daysLabel(row.days_remaining)}
+                      color={tone}
                       size="small"
-                      variant="contained"
-                      disableElevation
-                      startIcon={busy ? <CircularProgress size={14} color="inherit" /> : <UploadFile />}
-                      disabled={Boolean(uploadingId)}
-                      onClick={() => chooseFile(row, 'INVOICE')}
-                      sx={{ textTransform: 'none', fontWeight: 700 }}
-                    >
-                      Invoice
-                    </Button>
+                      sx={{ fontWeight: 700, alignSelf: { xs: 'flex-start', sm: 'center' } }}
+                    />
+                    <Box sx={{ display: 'flex', gap: 1, flexShrink: 0 }}>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={busy ? <CircularProgress size={14} color="inherit" /> : <UploadFile />}
+                        disabled={Boolean(uploadingId)}
+                        onClick={() => chooseFile(row, 'PACKING_LIST')}
+                        sx={{ textTransform: 'none', fontWeight: 700 }}
+                      >
+                        Packing list
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="contained"
+                        disableElevation
+                        startIcon={busy ? <CircularProgress size={14} color="inherit" /> : <UploadFile />}
+                        disabled={Boolean(uploadingId)}
+                        onClick={() => chooseFile(row, 'INVOICE')}
+                        sx={{ textTransform: 'none', fontWeight: 700 }}
+                      >
+                        Invoice
+                      </Button>
+                    </Box>
                   </Box>
+                  {expanded ? (
+                    <Box sx={{ px: 1.5, pb: 1.5 }}>
+                      {lines.length === 0 ? (
+                        <Typography variant="body2" color="text.secondary" sx={{ px: 1, py: 1 }}>
+                          This PI has no item lines.
+                        </Typography>
+                      ) : (
+                        <Box sx={{ overflowX: 'auto', border: `1px solid ${slate[200]}`, borderRadius: '8px' }}>
+                          <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                            <Box component="thead">
+                              <Box component="tr" sx={{ bgcolor: '#f4faf8' }}>
+                                {['Item', 'Colour', 'Size breakdown', 'Qty'].map((heading) => (
+                                  <Box
+                                    component="th"
+                                    key={heading}
+                                    sx={{
+                                      textAlign: heading === 'Qty' ? 'right' : 'left',
+                                      fontWeight: 700,
+                                      color: '#0f766e',
+                                      px: 1.25,
+                                      py: 0.85,
+                                      borderBottom: `1px solid ${slate[200]}`,
+                                      whiteSpace: 'nowrap',
+                                    }}
+                                  >
+                                    {heading}
+                                  </Box>
+                                ))}
+                              </Box>
+                            </Box>
+                            <Box component="tbody">
+                              {lines.map((line, index) => (
+                                <Box component="tr" key={`${line.item_code}-${index}`} sx={{ bgcolor: index % 2 ? '#f8fafc' : '#fff' }}>
+                                  <Box component="td" sx={{ px: 1.25, py: 1, verticalAlign: 'top', borderBottom: `1px solid ${slate[100]}` }}>
+                                    <Typography sx={{ fontWeight: 700, fontSize: '0.82rem', color: slate[900] }}>
+                                      {line.item_name || 'Item'}
+                                    </Typography>
+                                    {line.item_code ? (
+                                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                                        {line.item_code}
+                                      </Typography>
+                                    ) : null}
+                                  </Box>
+                                  <Box component="td" sx={{ px: 1.25, py: 1, verticalAlign: 'top', color: slate[700], borderBottom: `1px solid ${slate[100]}` }}>
+                                    {line.color || '—'}
+                                  </Box>
+                                  <Box component="td" sx={{ px: 1.25, py: 1, verticalAlign: 'top', borderBottom: `1px solid ${slate[100]}` }}>
+                                    {(line.sizes || []).length ? (
+                                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+                                        {line.sizes.map((size, sizeIndex) => (
+                                          <Chip
+                                            key={`${size.size}-${sizeIndex}`}
+                                            size="small"
+                                            label={`${size.size || '—'} ${Number(size.qty || 0).toLocaleString()}`}
+                                            sx={{ height: 22, fontWeight: 600, bgcolor: '#e7f6ef', color: '#0f766e' }}
+                                          />
+                                        ))}
+                                      </Box>
+                                    ) : (
+                                      <Typography variant="caption" color="text.secondary">No size split</Typography>
+                                    )}
+                                  </Box>
+                                  <Box
+                                    component="td"
+                                    className="font-numeric"
+                                    sx={{ px: 1.25, py: 1, verticalAlign: 'top', textAlign: 'right', fontWeight: 700, borderBottom: `1px solid ${slate[100]}` }}
+                                  >
+                                    {Number(line.quantity || 0).toLocaleString()}
+                                  </Box>
+                                </Box>
+                              ))}
+                            </Box>
+                          </Box>
+                        </Box>
+                      )}
+                    </Box>
+                  ) : null}
                 </Box>
               );
             })}
