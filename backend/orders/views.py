@@ -1,3 +1,4 @@
+import os
 import re
 from datetime import date
 from decimal import Decimal
@@ -5,12 +6,14 @@ from decimal import Decimal
 from django.db.models import Count, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 
 from rest_framework import viewsets, filters, status, parsers
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 
+from .dispatch_plan import dispatch_plan_payload
 from .models import ProformaInvoice, ProformaInvoiceLine, TrimMaster, Indent, ItemIndentTemplate, BuyerPO, SalesEntry
 from .pdf import build_pi_pdf_bytes
 from .serializers import (
@@ -83,6 +86,64 @@ class ProformaInvoiceViewSet(viewsets.ModelViewSet):
         for choice in ProformaInvoice.STATUS_CHOICES:
             by_status[choice[0]] = self.queryset.filter(status=choice[0]).count()
         return Response({'total_orders': total, 'by_status': by_status})
+
+    @action(detail=False, methods=['get'], url_path='dispatch-planned')
+    def dispatch_planned(self, request):
+        return Response(dispatch_plan_payload())
+
+    @action(
+        detail=True,
+        methods=['post'],
+        url_path='dispatch-proof',
+        parser_classes=[parsers.MultiPartParser, parsers.FormParser],
+    )
+    def upload_dispatch_proof(self, request, pk=None):
+        pi = self.get_object()
+        if pi.status == 'CANCELLED':
+            return Response(
+                {'detail': 'A cancelled PI cannot be marked dispatched.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        kind = str(request.data.get('proof_type') or '').strip().upper()
+        if kind not in ('PACKING_LIST', 'INVOICE'):
+            return Response(
+                {'detail': 'Choose a packing list or an invoice.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        uploaded = request.FILES.get('file')
+        if not uploaded:
+            return Response(
+                {'detail': 'Upload a packing list or an invoice.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        ext = os.path.splitext(uploaded.name or '')[1].lower()
+        allowed = {'.pdf', '.png', '.jpg', '.jpeg', '.webp', '.xls', '.xlsx', '.doc', '.docx'}
+        if ext not in allowed:
+            return Response(
+                {'detail': 'Upload a PDF, image, or spreadsheet.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if uploaded.size and uploaded.size > 20 * 1024 * 1024:
+            return Response(
+                {'detail': 'The file must be 20 MB or smaller.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if pi.dispatch_proof:
+            pi.dispatch_proof.delete(save=False)
+        pi.dispatch_proof_kind = kind
+        pi.dispatched_at = timezone.now()
+        pi.dispatched_by = request.user if request.user.is_authenticated else None
+        pi.dispatch_proof.save(uploaded.name, uploaded, save=False)
+        pi.save(update_fields=[
+            'dispatch_proof', 'dispatch_proof_kind', 'dispatched_at', 'dispatched_by', 'updated_at',
+        ])
+        proof_url = request.build_absolute_uri(pi.dispatch_proof.url) if pi.dispatch_proof else None
+        return Response({
+            'id': pi.id,
+            'dispatch_proof_kind': pi.dispatch_proof_kind,
+            'dispatch_proof': proof_url,
+            'dispatched_at': pi.dispatched_at.isoformat() if pi.dispatched_at else None,
+        })
 
 
 class TrimMasterViewSet(viewsets.ModelViewSet):

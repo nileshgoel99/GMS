@@ -80,6 +80,31 @@ class ProformaInvoice(models.Model):
         help_text='E-mail for seal & sign return instruction',
     )
 
+    DISPATCH_PROOF_CHOICES = [
+        ('PACKING_LIST', 'Packing list'),
+        ('INVOICE', 'Invoice'),
+    ]
+    dispatch_proof_kind = models.CharField(
+        max_length=20,
+        choices=DISPATCH_PROOF_CHOICES,
+        blank=True,
+        default='',
+        help_text='Proof that closes a planned dispatch: packing list or invoice',
+    )
+    dispatch_proof = models.FileField(
+        upload_to='dispatch_proofs/%Y/%m/',
+        blank=True,
+        help_text='Uploaded packing list or invoice. The dispatch stays open until this is set.',
+    )
+    dispatched_at = models.DateTimeField(null=True, blank=True)
+    dispatched_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='marked_dispatches',
+    )
+
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='created_pis')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

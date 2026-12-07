@@ -114,6 +114,13 @@ export const ordersAPI = {
   getPlanningSheet: (id) => api.get(`/orders/pi/${id}/planning_sheet/`),
   updatePlanningSheet: (id, data) => api.post(`/orders/pi/${id}/planning_sheet/`, data),
   getStatistics: () => api.get('/orders/pi/statistics/'),
+  getDispatchPlanned: () => api.get('/orders/pi/dispatch-planned/'),
+  uploadDispatchProof: (id, file, proofType) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('proof_type', proofType);
+    return api.post(`/orders/pi/${id}/dispatch-proof/`, form);
+  },
   getBuyerPOPaymentDueSummary: () => api.get('/orders/buyer-pos/payment-due-summary/'),
   downloadPiPdf: (id) =>
     api.get(`/orders/pi/${id}/pdf/`, { responseType: 'blob' }).then((res) => res.data),

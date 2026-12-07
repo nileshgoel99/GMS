@@ -61,4 +61,12 @@ DEFAULT_ROLES = [
         'is_system': True,
         'modules': ['dashboard', 'indents', 'supplier_po', 'suppliers', 'trims', 'pricing'],
     },
+    {
+        'code': 'PRODUCTION_MANAGER',
+        'name': 'Production Manager',
+        'description': 'Shop floor and dispatches planned in the next 30 days',
+        'is_admin': False,
+        'is_system': True,
+        'modules': ['dashboard', 'production', 'pi'],
+    },
 ]

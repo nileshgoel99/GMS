@@ -11,6 +11,7 @@ import PayablesDueModal from '../components/dashboard/PayablesDueModal';
 import ActiveOrdersModal from '../components/dashboard/ActiveOrdersModal';
 import PurchaseOrdersModal from '../components/dashboard/PurchaseOrdersModal';
 import PosDueToReceiveModal from '../components/dashboard/PosDueToReceiveModal';
+import DispatchPlannedModal from '../components/dashboard/DispatchPlannedModal';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { hasModuleAccess } from '../config/permissions';
@@ -303,6 +304,74 @@ const StatusRows = ({ data }) => {
   );
 };
 
+const DispatchPlanCard = ({ count, onClick }) => {
+  const theme = useTheme();
+  return (
+    <SectionCard
+      title="Dispatch planned in next 30 days"
+      subtitle="Stays open until a packing list or invoice is uploaded"
+      accent="warning"
+      headerIcon={<LocalShipping sx={{ fontSize: 22 }} />}
+    >
+      <Box
+        component="button"
+        type="button"
+        onClick={onClick}
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 2,
+          py: 1.5,
+          px: 1.75,
+          width: '100%',
+          textAlign: 'left',
+          borderRadius: '10px',
+          bgcolor: alpha(theme.palette.warning.main, 0.08),
+          border: `1px solid ${alpha(theme.palette.warning.main, 0.28)}`,
+          cursor: 'pointer',
+          font: 'inherit',
+          fontFamily: 'inherit',
+          transition: 'transform 0.15s ease, box-shadow 0.15s ease',
+          '&:hover': { transform: 'translateY(-1px)', boxShadow: '0 4px 12px rgba(0,0,0,0.06)' },
+          '&:focus-visible': { outline: `2px solid ${theme.palette.warning.main}`, outlineOffset: 2 },
+        }}
+      >
+        <Stack direction="row" spacing={2} alignItems="center" sx={{ flex: 1, minWidth: 0 }}>
+          <Box
+            sx={{
+              width: 56,
+              height: 56,
+              borderRadius: '12px',
+              display: 'grid',
+              placeItems: 'center',
+              flexShrink: 0,
+              bgcolor: alpha(theme.palette.warning.main, 0.14),
+              border: `1px solid ${alpha(theme.palette.warning.main, 0.35)}`,
+              color: 'warning.dark',
+            }}
+          >
+            <LocalShipping sx={{ fontSize: 30 }} />
+          </Box>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography
+              variant="h3"
+              className="font-numeric"
+              sx={{ fontWeight: 600, letterSpacing: '-0.03em', lineHeight: 1, color: 'warning.dark' }}
+            >
+              {count}
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, fontWeight: 400 }}>
+              PI(s) with ex-factory in the next 30 days
+            </Typography>
+          </Box>
+        </Stack>
+        <ChevronRight sx={{ fontSize: 20, color: 'text.disabled', flexShrink: 0 }} />
+      </Box>
+    </SectionCard>
+  );
+};
+
 const Dashboard = () => {
   const theme = useTheme();
   const navigate = useNavigate();
@@ -315,6 +384,8 @@ const Dashboard = () => {
   const [activeOrdersOpen, setActiveOrdersOpen] = useState(false);
   const [purchaseOrdersOpen, setPurchaseOrdersOpen] = useState(false);
   const [dueToReceiveOpen, setDueToReceiveOpen] = useState(false);
+  const [dispatchOpen, setDispatchOpen] = useState(false);
+  const [dispatchPlan, setDispatchPlan] = useState({ count: 0, items: [] });
   const [payablesDue, setPayablesDue] = useState({});
   const [stats, setStats] = useState({
     orders: {},
@@ -351,15 +422,23 @@ const Dashboard = () => {
       if (hasModuleAccess(user, 'purchase_bills') || dashboardRole === 'ADMIN') {
         tasks.push(['payables', purchaseBillAPI.getPayablesDueSummary()]);
       }
+      const showDispatchPlan = dashboardRole === 'ADMIN'
+        || dashboardRole === 'PRODUCTION_MANAGER'
+        || /production manager/i.test(user?.role_label || '');
+      if (showDispatchPlan) {
+        tasks.push(['dispatchPlan', ordersAPI.getDispatchPlanned()]);
+      }
 
       const results = await Promise.allSettled(tasks.map(([, p]) => p));
       const next = { orders: {}, inventory: {}, procurement: {}, production: {}, paymentDue: {} };
       let payables = {};
+      let planned = { count: 0, items: [] };
 
       results.forEach((res, idx) => {
         const [key] = tasks[idx];
         if (res.status === 'fulfilled') {
           if (key === 'payables') payables = res.value.data;
+          else if (key === 'dispatchPlan') planned = res.value.data;
           else next[key] = res.value.data;
         } else {
           console.error(`${key} stats:`, res.reason);
@@ -368,6 +447,7 @@ const Dashboard = () => {
 
       setStats(next);
       setPayablesDue(payables);
+      setDispatchPlan(planned);
       setLoading(false);
     };
 
@@ -384,6 +464,9 @@ const Dashboard = () => {
   const showProduction = hasModuleAccess(user, 'production') || dashboardRole === 'ADMIN';
   const showReceivables = hasModuleAccess(user, 'sales') || dashboardRole === 'ADMIN';
   const showPayables = hasModuleAccess(user, 'purchase_bills') || dashboardRole === 'ADMIN';
+  const showDispatchPlan = dashboardRole === 'ADMIN'
+    || dashboardRole === 'PRODUCTION_MANAGER'
+    || /production manager/i.test(user?.role_label || '');
 
   const renderRoleContent = () => {
     if (dashboardRole === 'MANAGER') {
@@ -573,6 +656,19 @@ const Dashboard = () => {
       );
     }
 
+    if (
+      dashboardRole === 'PRODUCTION_MANAGER'
+      || (/production manager/i.test(user?.role_label || '') && dashboardRole !== 'ADMIN')
+    ) {
+      return (
+        <Grid container spacing={{ xs: 2, sm: 2.5 }}>
+          <Grid item xs={12} md={8}>
+            <DispatchPlanCard count={dispatchPlan.count || 0} onClick={() => setDispatchOpen(true)} />
+          </Grid>
+        </Grid>
+      );
+    }
+
     // ADMIN — full plant dashboard
     return (
       <>
@@ -640,6 +736,14 @@ const Dashboard = () => {
           </Grid>
         ) : null}
 
+        {showDispatchPlan ? (
+          <Grid container spacing={{ xs: 2, sm: 2.5 }} sx={{ mb: { xs: 2, sm: 2.5 } }}>
+            <Grid item xs={12} md={6}>
+              <DispatchPlanCard count={dispatchPlan.count || 0} onClick={() => setDispatchOpen(true)} />
+            </Grid>
+          </Grid>
+        ) : null}
+
         <Grid container spacing={{ xs: 2, sm: 2.5 }}>
           {showOrders ? (
             <Grid item xs={12} md={6}>
@@ -686,6 +790,20 @@ const Dashboard = () => {
 
       {showOrders ? (
         <ActiveOrdersModal open={activeOrdersOpen} onClose={() => setActiveOrdersOpen(false)} totalCount={stats.orders.total_orders || 0} />
+      ) : null}
+
+      {showDispatchPlan ? (
+        <DispatchPlannedModal
+          open={dispatchOpen}
+          onClose={() => setDispatchOpen(false)}
+          items={dispatchPlan.items || []}
+          onDispatched={(id) => {
+            setDispatchPlan((prev) => {
+              const items = (prev.items || []).filter((row) => row.id !== id);
+              return { ...prev, items, count: items.length };
+            });
+          }}
+        />
       ) : null}
 
       {showProcurement ? (

@@ -53,6 +53,7 @@ export const DASHBOARD_TITLES = {
   MERCHANDISER: 'Merchandiser dashboard',
   ACCOUNTS: 'Accounts dashboard',
   PURCHASING: 'Purchasing dashboard',
+  PRODUCTION_MANAGER: 'Production manager dashboard',
 };
 
 export const dashboardTitleForUser = (user) =>
