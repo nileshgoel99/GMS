@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 import re
 
@@ -20,6 +21,7 @@ from .models import (
     SalesEntry,
     SalesEntryLine,
 )
+from .dispatch_plan import DISPATCH_HORIZON_DAYS
 from .size_utils import normalize_size_breakdown_list
 
 
@@ -398,6 +400,7 @@ class ProformaInvoiceListSerializer(serializers.ModelSerializer):
     customer_code = serializers.CharField(source='customer.customer_code', read_only=True, allow_null=True)
     linked_po_id = serializers.SerializerMethodField()
     ex_factory_date = serializers.SerializerMethodField()
+    dispatch_planned = serializers.SerializerMethodField()
     currency = serializers.SerializerMethodField()
     advance_received = serializers.SerializerMethodField()
 
@@ -405,7 +408,7 @@ class ProformaInvoiceListSerializer(serializers.ModelSerializer):
         model = ProformaInvoice
         fields = [
             'id', 'pi_number', 'buyer_po_number', 'customer_id', 'customer_code', 'client_name', 'order_date',
-            'delivery_date', 'ex_factory_date', 'garment_type', 'quantity', 'total_amount', 'currency',
+            'delivery_date', 'ex_factory_date', 'dispatch_planned', 'garment_type', 'quantity', 'total_amount', 'currency',
             'advance_received', 'status', 'created_by_name', 'indents_count', 'lines_count', 'linked_po_id',
             'created_at',
         ]
@@ -431,6 +434,15 @@ class ProformaInvoiceListSerializer(serializers.ModelSerializer):
         if po and po.ex_factory_date:
             return po.ex_factory_date
         return obj.delivery_date
+
+    def get_dispatch_planned(self, obj):
+        """Same window as the dispatch card: ex-factory on or before today + 30 days, still without proof."""
+        if obj.status == 'CANCELLED' or obj.dispatch_proof:
+            return False
+        ex_factory = self.get_ex_factory_date(obj)
+        if not ex_factory:
+            return False
+        return ex_factory <= date.today() + timedelta(days=DISPATCH_HORIZON_DAYS)
 
     def get_currency(self, obj):
         po = self._linked_po(obj)

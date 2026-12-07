@@ -52,26 +52,45 @@ const cellSx = (align = 'left') => ({
 export default function ActiveOrdersModal({ open, onClose, totalCount = 0 }) {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
+  const [fetched, setFetched] = useState(false);
   const [items, setItems] = useState([]);
 
   useEffect(() => {
     if (!open) {
       setItems([]);
-      return;
+      setFetched(false);
+      setLoading(false);
+      return undefined;
     }
+    let cancelled = false;
+    setLoading(true);
     (async () => {
-      setLoading(true);
       try {
-        const res = await ordersAPI.getAll();
-        setItems(asList(res.data));
+        const rows = [];
+        let page = 1;
+        let more = true;
+        while (more && page <= 40) {
+          const res = await ordersAPI.getAll({ page });
+          const data = res.data;
+          rows.push(...asList(data));
+          more = Boolean(data?.next);
+          page += 1;
+        }
+        if (!cancelled) setItems(rows);
       } catch (e) {
         console.error(e);
-        alert('Failed to load orders.');
-        onClose?.();
+        if (!cancelled) {
+          alert('Failed to load orders.');
+          onClose?.();
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setFetched(true);
+        }
       }
     })();
+    return () => { cancelled = true; };
   }, [open, onClose]);
 
   const handleView = (id) => {
@@ -83,7 +102,7 @@ export default function ActiveOrdersModal({ open, onClose, totalCount = 0 }) {
     <Dialog
       open={open}
       onClose={onClose}
-      maxWidth="md"
+      maxWidth="lg"
       fullWidth
       PaperProps={{ sx: { borderRadius: 2, maxHeight: '90vh', overflow: 'hidden' } }}
     >
@@ -117,7 +136,7 @@ export default function ActiveOrdersModal({ open, onClose, totalCount = 0 }) {
             Active Orders
           </Typography>
           <Typography sx={{ fontSize: '0.8rem', color: 'text.secondary', mt: 0.25 }}>
-            Proforma Invoices in the system
+            Highlighted rows are due for dispatch in the next 30 days
           </Typography>
         </Box>
         <Chip
@@ -135,24 +154,24 @@ export default function ActiveOrdersModal({ open, onClose, totalCount = 0 }) {
       </Box>
 
       <DialogContent sx={{ px: 2.5, py: 2 }}>
-        {loading && (
+        {(!fetched || loading) && (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
             <CircularProgress />
           </Box>
         )}
 
-        {!loading && items.length === 0 && (
+        {fetched && !loading && items.length === 0 && (
           <Typography variant="body2" color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>
             No proforma invoices yet.
           </Typography>
         )}
 
-        {!loading && items.length > 0 && (
+        {fetched && !loading && items.length > 0 && (
           <Box sx={{ overflowX: 'auto', border: `1px solid ${slate[200]}`, borderRadius: 1.5 }}>
-            <Table size="small" sx={{ minWidth: 680 }}>
+            <Table size="small" sx={{ minWidth: 820 }}>
               <TableHead>
                 <TableRow>
-                  {['PI Number', 'Client', 'PI Date', 'Qty', 'Amount', 'Status', ''].map((h) => (
+                  {['PI Number', 'Client', 'PI Date', 'Ex-factory', 'Qty', 'Amount', 'Status', ''].map((h) => (
                     <TableCell key={h || 'actions'} sx={{ ...headSx, textAlign: h === 'Qty' || h === 'Amount' ? 'right' : 'left' }}>
                       {h}
                     </TableCell>
@@ -160,23 +179,47 @@ export default function ActiveOrdersModal({ open, onClose, totalCount = 0 }) {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {items.map((row) => (
+                {items.map((row) => {
+                  const dueSoon = Boolean(row.dispatch_planned);
+                  return (
                   <TableRow
                     key={row.id}
                     hover
-                    sx={{ cursor: 'pointer', '&:hover': { bgcolor: alpha('#0284c7', 0.04) } }}
+                    sx={{
+                      cursor: 'pointer',
+                      bgcolor: dueSoon ? alpha('#d97706', 0.14) : 'transparent',
+                      '&:hover': { bgcolor: dueSoon ? alpha('#d97706', 0.22) : alpha('#0284c7', 0.04) },
+                    }}
                     onClick={() => handleView(row.id)}
                   >
-                    <TableCell sx={{ ...cellSx(), fontFamily: 'monospace', fontWeight: 700, color: 'primary.main' }}>
+                    <TableCell sx={{ ...cellSx(), fontFamily: 'monospace', fontWeight: 700, color: dueSoon ? '#b45309' : 'primary.main' }}>
                       {row.pi_number}
                     </TableCell>
                     <TableCell sx={cellSx()}>{row.client_name || '—'}</TableCell>
                     <TableCell sx={cellSx()}>{formatDateDisplay(row.order_date)}</TableCell>
+                    <TableCell sx={{ ...cellSx(), fontWeight: dueSoon ? 800 : 500, color: dueSoon ? '#b45309' : slate[800] }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+                        {formatDateDisplay(row.ex_factory_date)}
+                        {dueSoon ? (
+                          <Chip
+                            label="Due"
+                            size="small"
+                            sx={{
+                              height: 20,
+                              fontWeight: 800,
+                              fontSize: '0.65rem',
+                              bgcolor: '#d97706',
+                              color: '#fff',
+                            }}
+                          />
+                        ) : null}
+                      </Box>
+                    </TableCell>
                     <TableCell sx={cellSx('right')} className="font-numeric">
                       {row.quantity != null ? Number(row.quantity).toLocaleString() : '—'}
                     </TableCell>
                     <TableCell sx={{ ...cellSx('right'), fontWeight: 700 }} className="font-numeric">
-                      {formatMoney(row.total_amount)}
+                      {formatMoney(row.total_amount, row.currency || 'USD')}
                     </TableCell>
                     <TableCell sx={cellSx()}>
                       <Chip
@@ -192,7 +235,8 @@ export default function ActiveOrdersModal({ open, onClose, totalCount = 0 }) {
                       </IconButton>
                     </TableCell>
                   </TableRow>
-                ))}
+                  );
+                })}
               </TableBody>
             </Table>
           </Box>
