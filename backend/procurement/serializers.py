@@ -138,6 +138,7 @@ class PurchaseOrderSerializer(serializers.ModelSerializer):
         child=serializers.IntegerField(), required=False, write_only=True,
     )
     reference_pis_detail = serializers.SerializerMethodField()
+    indent_number = serializers.SerializerMethodField()
     reference_buyer_pos_detail = serializers.SerializerMethodField()
 
     class Meta:
@@ -151,6 +152,9 @@ class PurchaseOrderSerializer(serializers.ModelSerializer):
 
     def get_buyer_po_number(self, obj):
         return _display_buyer_po_number(obj)
+
+    def get_indent_number(self, obj):
+        return obj.indent.indent_number if obj.indent_id else ''
 
     def get_reference_pis_detail(self, obj):
         return [

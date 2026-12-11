@@ -51,6 +51,14 @@ class PurchaseOrder(models.Model):
         related_name='referenced_supplier_pos',
         help_text='Buyer POs auto-linked from the selected reference PIs',
     )
+    indent = models.ForeignKey(
+        'orders.Indent',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='purchase_orders',
+        help_text='Indent this supplier PO is raised against',
+    )
     pi_number = models.CharField(
         max_length=80, blank=True, default='',
         help_text='PI reference number for display (free text; need not match a saved PI)',
@@ -203,6 +211,14 @@ class PurchaseOrderItem(models.Model):
     unit_price = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
     total_price = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
     notes = models.TextField(blank=True, null=True)
+    indent = models.ForeignKey(
+        'orders.Indent',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='purchase_order_items',
+        help_text='Indent this line is ordered against. Other indents on the same PI stay unordered.',
+    )
     indent_trim_line = models.ForeignKey(
         'orders.IndentTrimLine',
         on_delete=models.SET_NULL,

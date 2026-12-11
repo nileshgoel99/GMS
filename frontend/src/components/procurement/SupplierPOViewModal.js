@@ -140,6 +140,7 @@ export default function SupplierPOViewModal({ open, poId, onClose, onEdit }) {
               <Grid item xs={6} sm={3}><InfoItem label="Expected Delivery" value={formatDateDisplay(po.expected_delivery_date)} /></Grid>
               <Grid item xs={6} sm={3}><InfoItem label="Reference (Buyer PO)" value={po.reference_number || po.buyer_po_number} /></Grid>
               <Grid item xs={6} sm={3}><InfoItem label="PI Reference" value={po.pi_number} /></Grid>
+              <Grid item xs={6} sm={3}><InfoItem label="Indent" value={po.indent_number} /></Grid>
             </Grid>
 
             <Grid container spacing={1.5}>

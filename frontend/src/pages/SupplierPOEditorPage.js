@@ -151,6 +151,7 @@ const emptyLine = (serial = 1, { unit = 'PCS', fabric = false } = {}) => ({
   pi_fabric_option_key: '',
   property_label: '',
   from_pi: false,
+  indent: null,
   indent_trim_line: null,
   indent_fabric_line: null,
   hsn_code: '',
@@ -275,6 +276,47 @@ const buildPiTrimDisplay = (line, trimMaster) => {
     unit: line?.unit || trimMaster?.default_unit || 'PCS',
     piTotalPcs,
   };
+};
+
+const optionIndentName = (option) => String(
+  option?.trim_name || option?.material || option?._label || '',
+).trim().toUpperCase();
+
+const optionIndentColor = (option) => String(
+  option?.property_values?.Color || option?.color || option?.color_variant || '',
+).trim().toUpperCase();
+
+const lineIndentColor = (row) => String(
+  row?.property_values?.Color || row?.property_values?.color || '',
+).trim().toUpperCase();
+
+const matchIndentOption = (row, indentId, options) => {
+  if (!indentId) return null;
+  const name = String(row?.particulars || '').trim().toUpperCase();
+  if (!name) return null;
+  let hits = (options || []).filter((option) => (
+    option._indentId === indentId && optionIndentName(option) === name
+  ));
+  const color = lineIndentColor(row);
+  if (color) {
+    const colored = hits.filter((option) => optionIndentColor(option) === color);
+    hits = colored.length ? colored : hits.filter((option) => !optionIndentColor(option));
+  }
+  return hits.length === 1 ? hits[0] : null;
+};
+
+const linkRowToIndent = (row, indentId, options) => {
+  if (!indentId) {
+    return { ...row, indent: null, indent_trim_line: null, indent_fabric_line: null };
+  }
+  const match = matchIndentOption(row, indentId, options);
+  if (!match) {
+    return { ...row, indent: indentId, indent_trim_line: null, indent_fabric_line: null };
+  }
+  if (match._kind === 'fabric') {
+    return { ...row, indent: indentId, indent_fabric_line: match.id || null, indent_trim_line: null };
+  }
+  return { ...row, indent: indentId, indent_trim_line: match.id || null, indent_fabric_line: null };
 };
 
 const formatPiTrimOptionLabel = (line, trimMaster) => {
@@ -1205,6 +1247,35 @@ export default function SupplierPOEditorPage() {
     });
   }, [form.pi, filteredPiOptions]);
 
+  useEffect(() => {
+    if (!piTrimOptions.length) return;
+    setForm((f) => {
+      let changed = false;
+      const items = f.items.map((row) => {
+        if (!row.indent) {
+          const linkId = row.indent_fabric_line || row.indent_trim_line;
+          if (!linkId) return row;
+          const linked = piTrimOptions.find((option) => (
+            option.id === linkId
+            && (row.indent_fabric_line ? option._kind === 'fabric' : option._kind !== 'fabric')
+          ));
+          if (!linked?._indentId) return row;
+          changed = true;
+          return { ...row, indent: linked._indentId };
+        }
+        if (row.indent_trim_line || row.indent_fabric_line) return row;
+        const next = linkRowToIndent(row, row.indent, piTrimOptions);
+        if (
+          next.indent_trim_line === row.indent_trim_line
+          && next.indent_fabric_line === row.indent_fabric_line
+        ) return row;
+        changed = true;
+        return next;
+      });
+      return changed ? { ...f, items } : f;
+    });
+  }, [piTrimOptions]);
+
   const filteredLibraryTrims = useMemo(() => {
     if (effectiveFabricMode) {
       return trims.filter((t) => isFabricCategory(t.category));
@@ -1306,6 +1377,7 @@ export default function SupplierPOEditorPage() {
                   pi_fabric_option_key: parsedFabric.piFabricOptionKey || '',
                   property_label: parsed.property_label,
                   from_pi: Boolean(parsedFabric.piFabricOptionKey) || isPiSourcedLabel(parsed.property_label),
+                  indent: row.indent || null,
                   hsn_code: row.hsn_code || '',
                   quantity_ordered: row.quantity_ordered,
                   unit: 'MTRS',
@@ -1322,6 +1394,7 @@ export default function SupplierPOEditorPage() {
                 property_values: parsePropertyLabelToValues(parsed.property_label, trimMaster),
                 property_label: parsed.property_label,
                 from_pi: isPiSourcedLabel(parsed.property_label),
+                indent: row.indent || null,
                 indent_trim_line: row.indent_trim_line || null,
                 indent_fabric_line: null,
                 hsn_code: row.hsn_code || '',
@@ -1333,6 +1406,10 @@ export default function SupplierPOEditorPage() {
             })
             : [emptyLine(1, lineDefaults)];
           setFabricPoDetected(mappedItems.some((row) => row.particulars === FABRIC_PO_NAME));
+          if (d.indent) {
+            indentTouched.current = true;
+            setSelectedIndentId(d.indent);
+          }
           setForm({
             po_number: d.po_number,
             supplier: d.supplier,
@@ -1525,27 +1602,23 @@ export default function SupplierPOEditorPage() {
 
   const chooseIndent = (indent) => {
     indentTouched.current = true;
+    const prevId = selectedIndentId;
     const nextId = indent?.id || null;
     setSelectedIndentId(nextId);
-    if (!nextId) return;
+    setForm((f) => ({
+      ...f,
+      items: f.items.map((row) => {
+        if (row.indent && row.indent !== prevId) return row;
+        return linkRowToIndent(row, nextId, piTrimOptions);
+      }),
+    }));
+  };
+
+  const assignLineIndent = (idx, indent) => {
+    const nextId = indent?.id || null;
     setForm((f) => {
-      const items = f.items.map((row) => {
-        const linkId = row.indent_fabric_line || row.indent_trim_line;
-        if (!linkId) return row;
-        const match = piTrimOptions.find((option) => (
-          option.id === linkId
-          && (row.indent_fabric_line ? option._kind === 'fabric' : option._kind !== 'fabric')
-        ));
-        if (match && match._indentId !== nextId) {
-          return {
-            ...row,
-            indent_trim_line: null,
-            indent_fabric_line: null,
-            from_pi: false,
-          };
-        }
-        return row;
-      });
+      const items = [...f.items];
+      items[idx] = linkRowToIndent(items[idx], nextId, piTrimOptions);
       return { ...f, items };
     });
   };
@@ -1704,6 +1777,7 @@ export default function SupplierPOEditorPage() {
         property_values: { ...(line.property_values || {}) },
         property_label: display.summary,
         from_pi: true,
+        indent: line._indentId || items[idx].indent || null,
         indent_trim_line: line.id || null,
         indent_fabric_line: null,
         hsn_code: (trimMaster?.hsn_code || '').trim(),
@@ -1729,6 +1803,7 @@ export default function SupplierPOEditorPage() {
         pi_fabric_option_key: line._optionKey || '',
         property_label,
         from_pi: true,
+        indent: line._indentId || items[idx].indent || null,
         indent_trim_line: null,
         indent_fabric_line: line.id || null,
         hsn_code: items[idx].hsn_code || '',
@@ -1802,6 +1877,7 @@ export default function SupplierPOEditorPage() {
         pi: form.reference_pi_ids[0] || form.pi || null,
         buyer_po: linkedBuyerPos[0]?.id || null,
         reference_pi_ids: form.reference_pi_ids,
+        indent: selectedIndentId,
         pi_number: selectedPis.map((p) => p.pi_number).filter(Boolean).join(', '),
         reference_number: linkedBuyerPos.map((b) => b.po_number).filter(Boolean).join(', '),
         cgst_percent: parseFloat(form.cgst_percent) || 0,
@@ -1818,6 +1894,7 @@ export default function SupplierPOEditorPage() {
           unit: effectiveFabricMode ? 'MTRS' : (row.unit || 'PCS'),
           unit_price: parseFloat(row.unit_price) || 0,
           notes: row.notes || '',
+          indent: row.indent || null,
           indent_trim_line: effectiveFabricMode ? null : (row.indent_trim_line || null),
           indent_fabric_line: effectiveFabricMode ? (row.indent_fabric_line || null) : null,
         })),
@@ -2289,6 +2366,30 @@ export default function SupplierPOEditorPage() {
                           piSelected={Boolean(form.pi)}
                           onSelect={(line) => selectPiFabricLine(i, line)}
                         />
+                        {!isNew && piIndents.length > 0 && (
+                          <Autocomplete
+                            size="small"
+                            options={piIndents}
+                            value={piIndents.find((indent) => indent.id === row.indent) || null}
+                            onChange={(_, indent) => assignLineIndent(i, indent)}
+                            getOptionLabel={(indent) => (
+                              form.reference_pi_ids.length > 1 && indent.piNumber
+                                ? `${indent.indent_number} — ${indent.piNumber}`
+                                : (indent.indent_number || '')
+                            )}
+                            isOptionEqualToValue={(a, b) => a.id === b.id}
+                            renderInput={(params) => (
+                              <TextField
+                                {...params}
+                                size="small"
+                                fullWidth
+                                label="Indent"
+                                placeholder="Select the indent this line is for"
+                                sx={{ mt: 1 }}
+                              />
+                            )}
+                          />
+                        )}
                         <FabricPropertyFields
                           row={row}
                           onChange={(propName, value) => setFabricLineProperty(i, propName, value)}
@@ -2406,6 +2507,30 @@ export default function SupplierPOEditorPage() {
                         />
                       )}
                     />
+                    {!isNew && piIndents.length > 0 && (
+                      <Autocomplete
+                        size="small"
+                        options={piIndents}
+                        value={piIndents.find((indent) => indent.id === row.indent) || null}
+                        onChange={(_, indent) => assignLineIndent(i, indent)}
+                        getOptionLabel={(indent) => (
+                          form.reference_pi_ids.length > 1 && indent.piNumber
+                            ? `${indent.indent_number} — ${indent.piNumber}`
+                            : (indent.indent_number || '')
+                        )}
+                        isOptionEqualToValue={(a, b) => a.id === b.id}
+                        renderInput={(params) => (
+                          <TextField
+                            {...params}
+                            size="small"
+                            fullWidth
+                            label="Indent"
+                            placeholder="Select the indent this line is for"
+                            sx={{ mt: 1 }}
+                          />
+                        )}
+                      />
+                    )}
                     {row.from_pi && row.property_label && (
                       <Box
                         sx={{
