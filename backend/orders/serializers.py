@@ -906,9 +906,12 @@ class IndentSerializer(serializers.ModelSerializer):
             line_id = str(line_key or '').strip()
             if not line_id:
                 continue
-            row = {}
+            unit = str(sizes.get('unit') or 'CMS').strip().upper()
+            if unit not in ('CMS', 'INCH'):
+                unit = 'CMS'
+            row = {'unit': unit}
             for size, raw in sizes.items():
-                if isinstance(raw, dict):
+                if isinstance(raw, dict) or str(size or '').strip().lower() == 'unit':
                     continue
                 label = str(size or '').strip()
                 digits = ''.join(ch for ch in str(raw or '') if ch.isdigit())[:3]

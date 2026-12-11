@@ -991,6 +991,10 @@ const buildSizeTable = (piLines) => {
 
 const lineHasZipper = (map, lineId) => Object.prototype.hasOwnProperty.call(map || {}, String(lineId));
 
+const zipperUnitOf = (row) => (row?.unit === 'INCH' ? 'INCH' : 'CMS');
+
+const zipperUnitLabel = (unit) => (unit === 'INCH' ? 'Inches' : 'CMS');
+
 const zipperSizesFromApi = (value) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const perLine = {};
@@ -1406,7 +1410,9 @@ function IndentDocument({
                     </Box>
                     {zipper && (
                       <Box component="tr" sx={{ bgcolor: li % 2 ? INDENT_PRINT.soft : INDENT_PRINT.white }}>
-                        <Box component="td" sx={{ ...indentCellSx, fontWeight: 800, color: INDENT_PRINT.muted, borderBottom: `2px solid ${INDENT_PRINT.navy}` }}>Zipper</Box>
+                        <Box component="td" sx={{ ...indentCellSx, fontWeight: 800, color: INDENT_PRINT.muted, borderBottom: `2px solid ${INDENT_PRINT.navy}` }}>
+                          Zipper · {zipperUnitLabel(zipperUnitOf(zipper))}
+                        </Box>
                         {sizes.map((s) => (
                           <Box component="td" key={s} sx={{ ...indentCellSx, textAlign: 'center', fontWeight: 700, fontVariantNumeric: 'tabular-nums', borderBottom: `2px solid ${INDENT_PRINT.navy}` }}>
                             {zipper[s] || ''}
@@ -2283,7 +2289,7 @@ export default function IndentEditorPage() {
             .filter((row) => lineHasZipper(zipperSizes, row.id))
             .map((row) => {
               const current = zipperSizes[String(row.id)] || {};
-              const cleaned = {};
+              const cleaned = { unit: zipperUnitOf(current) };
               sizeTable.sizes.forEach((size) => {
                 const value = String(current[size] || '').replace(/\D/g, '').slice(0, 3);
                 if (value) cleaned[size] = value;
@@ -2718,7 +2724,7 @@ export default function IndentEditorPage() {
                                       delete next[key];
                                       return next;
                                     }
-                                    return { ...prev, [key]: {} };
+                                    return { ...prev, [key]: { unit: 'CMS' } };
                                   })}
                                   sx={{
                                     textTransform: 'none',
@@ -2733,6 +2739,36 @@ export default function IndentEditorPage() {
                                 >
                                   {hasZipper ? 'Remove zipper' : 'Add zipper'}
                                 </Button>
+                                {hasZipper && (
+                                  <Box sx={{ display: 'flex', gap: 0.4, mt: 0.45 }}>
+                                    {['CMS', 'INCH'].map((unit) => {
+                                      const selected = zipperUnitOf(zipperSizes[String(row.id)]) === unit;
+                                      return (
+                                        <Button
+                                          key={unit}
+                                          size="small"
+                                          variant={selected ? 'contained' : 'outlined'}
+                                          onClick={() => setZipperSizes((prev) => ({
+                                            ...prev,
+                                            [String(row.id)]: { ...(prev[String(row.id)] || {}), unit },
+                                          }))}
+                                          sx={{
+                                            textTransform: 'none',
+                                            fontWeight: 800,
+                                            fontSize: '0.6rem',
+                                            minWidth: 0,
+                                            px: 0.6,
+                                            py: 0,
+                                            lineHeight: 1.6,
+                                            borderRadius: 0.75,
+                                          }}
+                                        >
+                                          {zipperUnitLabel(unit)}
+                                        </Button>
+                                      );
+                                    })}
+                                  </Box>
+                                )}
                               </TableCell>
                               {sizeTable.sizes.map((size) => (
                                 <TableCell key={size} align="center" sx={{ fontSize: '0.72rem', fontVariantNumeric: 'tabular-nums', px: 0.75, py: 0.75, ...itemDivider }}>
@@ -2757,7 +2793,7 @@ export default function IndentEditorPage() {
                                   color: slate[600],
                                   ...zipperDivider,
                                 }}>
-                                  Zipper
+                                  Zipper · {zipperUnitLabel(zipperUnitOf(zipperSizes[String(row.id)]))}
                                 </TableCell>
                                 {sizeTable.sizes.map((size) => (
                                   <TableCell key={size} align="center" sx={{ px: 0.4, py: 0.4, ...zipperDivider }}>
