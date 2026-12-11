@@ -263,6 +263,31 @@ function PIDocument({ pi, company }) {
                       Code: <Box component="span" sx={{ fontWeight: 700, color: '#111' }}>{line.item_code}</Box>
                     </Box>
                   )}
+                  {(line.indents || []).length > 0 && (
+                    <Box
+                      className="pi-indent-link"
+                      sx={{ display: 'block', mt: '6px', fontWeight: 400, fontSize: '8.5pt', color: '#444', '@media print': { display: 'none' } }}
+                    >
+                      Indent:{' '}
+                      {(line.indents || []).map((indent, indentIndex) => (
+                        <Box
+                          key={indent.id}
+                          component="a"
+                          href={`/indents/${indent.id}/view`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          sx={{
+                            fontWeight: 700,
+                            color: '#5b21b6',
+                            textDecoration: 'underline',
+                            ml: indentIndex ? '8px' : 0,
+                          }}
+                        >
+                          {indent.indent_number}
+                        </Box>
+                      ))}
+                    </Box>
+                  )}
                 </Box>
                 <Box component="td" sx={{ border: '1px solid #000', px: '8px', py: '10px', verticalAlign: 'top', fontFamily: 'inherit', fontSize: '9.5pt', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
                   {line.material && (

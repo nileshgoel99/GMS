@@ -203,6 +203,22 @@ class PurchaseOrderItem(models.Model):
     unit_price = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
     total_price = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
     notes = models.TextField(blank=True, null=True)
+    indent_trim_line = models.ForeignKey(
+        'orders.IndentTrimLine',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='supplier_po_lines',
+        help_text='The indent trim row this order is for. Other rows of the same trim stay unordered.',
+    )
+    indent_fabric_line = models.ForeignKey(
+        'orders.IndentFabricLine',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='supplier_po_lines',
+        help_text='The indent fabric row this order is for.',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

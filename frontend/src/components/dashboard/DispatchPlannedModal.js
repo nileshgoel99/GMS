@@ -8,6 +8,7 @@ import { alpha, useTheme } from '@mui/material/styles';
 import { formatDateDMY } from '../../utils/formatDate';
 import { slate } from '../../theme/appTheme';
 import { ordersAPI } from '../../services/api';
+import AppDateField from '../AppDateField';
 
 const daysLabel = (days) => {
   const n = Number(days);
@@ -26,27 +27,80 @@ const daysColor = (days) => {
   return 'success';
 };
 
-export default function DispatchPlannedModal({ open, onClose, items = [], onDispatched }) {
+const draftKey = (piId, poId) => `${piId}:${poId}`;
+
+export default function DispatchPlannedModal({
+  open,
+  onClose,
+  items = [],
+  onDispatched,
+  onExFactoryChange,
+  canEditExFactory = false,
+}) {
   const theme = useTheme();
   const fileRef = useRef(null);
   const pendingRef = useRef(null);
+  const draftsRef = useRef({});
   const accent = theme.palette.warning.dark;
   const [rows, setRows] = useState(items);
+  const [drafts, setDrafts] = useState({});
   const [uploadingId, setUploadingId] = useState(null);
+  const [savingKey, setSavingKey] = useState('');
   const [openId, setOpenId] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (open) {
-      setRows(items);
-      setOpenId(null);
-      setError('');
-    }
+    if (!open) return;
+    setRows(items);
   }, [open, items]);
+
+  useEffect(() => {
+    if (!open) return;
+    setOpenId(null);
+    setError('');
+    draftsRef.current = {};
+    setDrafts({});
+  }, [open]);
 
   const handleClose = () => {
     setError('');
     onClose?.();
+  };
+
+  const setDraft = (key, value) => {
+    draftsRef.current = { ...draftsRef.current, [key]: value };
+    setDrafts(draftsRef.current);
+  };
+
+  const saveExFactory = async (row, po) => {
+    const key = draftKey(row.id, po.id);
+    const next = draftsRef.current[key] ?? po.ex_factory_date ?? '';
+    if (!next) {
+      setError('Enter an ex-factory date.');
+      return;
+    }
+    if (next === (po.ex_factory_date || '')) return;
+    setSavingKey(key);
+    setError('');
+    try {
+      const { data } = await ordersAPI.updateDispatchExFactory(row.id, po.id, next);
+      const remaining = { ...draftsRef.current };
+      delete remaining[key];
+      draftsRef.current = remaining;
+      setDrafts(remaining);
+      if (data?.still_planned && data.item) {
+        setRows((prev) => prev.map((item) => (item.id === row.id ? data.item : item)));
+        onExFactoryChange?.(row.id, data.item);
+      } else {
+        setRows((prev) => prev.filter((item) => item.id !== row.id));
+        onExFactoryChange?.(row.id, null);
+      }
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      setError(detail || 'Could not change the ex-factory date.');
+    } finally {
+      setSavingKey('');
+    }
   };
 
   const chooseFile = (row, kind) => {
@@ -257,6 +311,53 @@ export default function DispatchPlannedModal({ open, onClose, items = [], onDisp
                       </Button>
                     </Box>
                   </Box>
+                  {canEditExFactory ? (
+                    <Box sx={{ px: 1.5, pb: 1.5, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                      {(Array.isArray(row.buyer_pos) ? row.buyer_pos : []).length === 0 ? (
+                        <Typography variant="caption" color="text.secondary">
+                          This PI has no linked buyer PO, so the ex-factory date cannot be changed here.
+                        </Typography>
+                      ) : (row.buyer_pos || []).map((po) => {
+                        const key = draftKey(row.id, po.id);
+                        const value = drafts[key] ?? po.ex_factory_date ?? '';
+                        const dirty = value !== (po.ex_factory_date || '');
+                        const saving = savingKey === key;
+                        return (
+                          <Box
+                            key={po.id}
+                            sx={{
+                              display: 'flex',
+                              alignItems: { xs: 'stretch', sm: 'center' },
+                              flexDirection: { xs: 'column', sm: 'row' },
+                              gap: 1,
+                            }}
+                          >
+                            <Typography variant="caption" sx={{ fontWeight: 700, color: slate[700], minWidth: 0 }}>
+                              Ex-factory · PO {po.po_number || po.id}
+                            </Typography>
+                            <AppDateField
+                              size="small"
+                              label="Ex-factory"
+                              value={value}
+                              disabled={Boolean(savingKey)}
+                              onChange={(event) => setDraft(key, event.target.value || '')}
+                              sx={{ width: { xs: '100%', sm: 168 } }}
+                            />
+                            <Button
+                              size="small"
+                              variant="contained"
+                              disableElevation
+                              disabled={!dirty || Boolean(savingKey)}
+                              onClick={() => saveExFactory(row, po)}
+                              sx={{ textTransform: 'none', fontWeight: 700, alignSelf: { xs: 'flex-start', sm: 'center' } }}
+                            >
+                              {saving ? 'Saving…' : 'Save date'}
+                            </Button>
+                          </Box>
+                        );
+                      })}
+                    </Box>
+                  ) : null}
                   {expanded ? (
                     <Box sx={{ px: 1.5, pb: 1.5 }}>
                       {lines.length === 0 ? (

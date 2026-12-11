@@ -14,7 +14,7 @@ import PosDueToReceiveModal from '../components/dashboard/PosDueToReceiveModal';
 import DispatchPlannedModal from '../components/dashboard/DispatchPlannedModal';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { hasModuleAccess } from '../config/permissions';
+import { hasModuleAccess, isAdminUser } from '../config/permissions';
 import { ordersAPI, inventoryAPI, procurementAPI, productionAPI, purchaseBillAPI, salesEntryAPI } from '../services/api';
 
 const DashboardLoading = ({ theme }) => (
@@ -754,9 +754,19 @@ const Dashboard = () => {
           open={dispatchOpen}
           onClose={() => setDispatchOpen(false)}
           items={dispatchPlan.items || []}
+          canEditExFactory={isAdminUser(user)}
           onDispatched={(id) => {
             setDispatchPlan((prev) => {
               const items = (prev.items || []).filter((row) => row.id !== id);
+              return { ...prev, items, count: items.length };
+            });
+          }}
+          onExFactoryChange={(id, item) => {
+            setDispatchPlan((prev) => {
+              const items = (prev.items || []).flatMap((row) => {
+                if (row.id !== id) return [row];
+                return item ? [item] : [];
+              });
               return { ...prev, items, count: items.length };
             });
           }}

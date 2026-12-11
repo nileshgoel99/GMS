@@ -13,7 +13,10 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 
-from .dispatch_plan import dispatch_plan_payload
+from accounts.permissions import IsAdminRole
+from accounts.role_utils import user_is_admin
+
+from .dispatch_plan import dispatch_plan_item_for, dispatch_plan_payload
 from .models import ProformaInvoice, ProformaInvoiceLine, TrimMaster, Indent, ItemIndentTemplate, BuyerPO, SalesEntry
 from .pdf import build_pi_pdf_bytes
 from .serializers import (
@@ -145,6 +148,53 @@ class ProformaInvoiceViewSet(viewsets.ModelViewSet):
             'dispatched_at': pi.dispatched_at.isoformat() if pi.dispatched_at else None,
         })
 
+    @action(
+        detail=True,
+        methods=['post'],
+        url_path='ex-factory',
+        permission_classes=[IsAdminRole],
+    )
+    def update_ex_factory(self, request, pk=None):
+        if not user_is_admin(request.user):
+            return Response(
+                {'detail': 'Only an admin can change the ex-factory date.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        pi = self.get_object()
+        try:
+            po_id = int(request.data.get('buyer_po_id'))
+        except (TypeError, ValueError):
+            return Response(
+                {'detail': 'Choose the buyer PO for this date.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        raw_date = str(request.data.get('ex_factory_date') or '').strip()
+        try:
+            new_date = date.fromisoformat(raw_date)
+        except ValueError:
+            return Response(
+                {'detail': 'Enter the ex-factory date as DD/MM/YYYY.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        po = BuyerPO.objects.filter(pk=po_id, pi_id=pi.id).first()
+        if not po:
+            return Response(
+                {'detail': 'That buyer PO is not linked to this PI.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if po.ex_factory_date != new_date:
+            po.ex_factory_date = new_date
+            po.pi_stale = bool(po.pi_id)
+            po.save(update_fields=['ex_factory_date', 'pi_stale', 'updated_at'])
+        item = dispatch_plan_item_for(pi.id)
+        return Response({
+            'id': pi.id,
+            'buyer_po_id': po.id,
+            'ex_factory_date': new_date.isoformat(),
+            'still_planned': item is not None,
+            'item': item,
+        })
+
 
 class TrimMasterViewSet(viewsets.ModelViewSet):
     queryset = TrimMaster.objects.select_related('supplier').all()
@@ -251,6 +301,52 @@ def _template_trim_rows(rows):
     return payload
 
 
+def _indent_trim_signature(line):
+    """Property values that distinguish one indent trim row from another of the same trim."""
+    parts = []
+    for value in (line.property_values or {}).values():
+        text = str(value or '').strip().lower()
+        if text and text not in parts:
+            parts.append(text)
+    for value in (getattr(line, 'color_variant', ''), getattr(line, 'size_variant', '')):
+        text = str(value or '').strip().lower()
+        if text and text not in parts:
+            parts.append(text)
+    return parts
+
+
+def _po_line_matches_trim(po_row, indent_line):
+    if indent_line.trim_id and po_row.get('trim_id') == indent_line.trim_id:
+        return True
+    name = (indent_line.trim_name or '').strip().lower()
+    if not name:
+        return False
+    particulars = (po_row.get('particulars') or '').strip().lower()
+    first_line = particulars.split('\n', 1)[0].strip()
+    trim_name = (po_row.get('trim_name') or '').strip().lower()
+    return name == trim_name or name == first_line or first_line.startswith(f'{name} ') or first_line.startswith(f'{name}—') or first_line.startswith(f'{name} -')
+
+
+def _legacy_trim_targets(po_row, trim_lines):
+    """Older PO lines have no indent row. Match one row only when the variant is unique."""
+    if po_row.get('indent_trim_line_id'):
+        return []
+    same = [line for line in trim_lines if _po_line_matches_trim(po_row, line)]
+    if not same:
+        return []
+    text = (po_row.get('particulars') or '').lower()
+    signed = []
+    for line in same:
+        parts = _indent_trim_signature(line)
+        if parts and all(part in text for part in parts):
+            signed.append(line)
+    if len(signed) == 1:
+        return signed
+    if len(same) == 1:
+        return same
+    return []
+
+
 def _indent_line_name_keys(indent):
     """Normalized item names this indent was raised for."""
     lines = list(indent.pi.lines.all())
@@ -307,7 +403,7 @@ class IndentViewSet(viewsets.ModelViewSet):
             PurchaseOrderItem.objects
             .filter(Q(po__pi_id=pi_id) | Q(po__reference_pis__id=pi_id))
             .filter(Q(trim_id__in=trim_ids) | Q(trim__name__in=names) | Q(particulars__in=names))
-            .select_related('po', 'po__supplier', 'trim')
+            .select_related('po', 'po__supplier', 'trim', 'indent_trim_line')
             .prefetch_related('po__reference_pis', 'po__reference_buyer_pos')
             .distinct()
             .order_by('-po__order_date', '-po__id')
@@ -345,17 +441,10 @@ class IndentViewSet(viewsets.ModelViewSet):
                 'buyer_pos': buyer_pos,
                 'trim_id': line.trim_id,
                 'trim_name': line.trim.name if line.trim_id else '',
+                'indent_trim_line_id': line.indent_trim_line_id,
             }
 
         packed = [pack(line) for line in po_lines]
-        by_trim = {}
-        by_name = {}
-        for row in packed:
-            if row['trim_id']:
-                by_trim.setdefault(row['trim_id'], []).append(row)
-            key = (row['trim_name'] or row['particulars'] or '').strip().lower()
-            if key:
-                by_name.setdefault(key, []).append(row)
 
         def summary(orders):
             if not orders:
@@ -370,10 +459,14 @@ class IndentViewSet(viewsets.ModelViewSet):
 
         lines_out = {}
         for line in trim_lines:
-            if line.trim_id and line.trim_id in by_trim:
-                orders = by_trim[line.trim_id]
-            else:
-                orders = by_name.get((line.trim_name or '').strip().lower(), [])
+            orders = [
+                order for order in packed
+                if order.get('indent_trim_line_id') == line.id
+            ]
+            orders.extend(
+                order for order in packed
+                if line in _legacy_trim_targets(order, trim_lines)
+            )
             seen = set()
             unique = []
             for order in orders:

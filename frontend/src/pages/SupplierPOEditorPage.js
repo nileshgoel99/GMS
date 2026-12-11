@@ -151,6 +151,8 @@ const emptyLine = (serial = 1, { unit = 'PCS', fabric = false } = {}) => ({
   pi_fabric_option_key: '',
   property_label: '',
   from_pi: false,
+  indent_trim_line: null,
+  indent_fabric_line: null,
   hsn_code: '',
   quantity_ordered: '',
   unit: fabric ? 'MTRS' : unit,
@@ -275,12 +277,50 @@ const buildPiTrimDisplay = (line, trimMaster) => {
   };
 };
 
+const indentItemLabel = (line) => {
+  const name = line?._kind === 'fabric'
+    ? (line.material || line._label || 'Fabric')
+    : (line?.trim_name || line?._label || 'Trim');
+  const props = line?._kind === 'fabric'
+    ? formatPiFabricProperties(line)
+    : formatPiTrimProperties(line, line?._trimMaster);
+  return [line?._styleLabel, line?._indentNumber, name, props].filter(Boolean).join(' · ');
+};
+
 const formatPiTrimOptionLabel = (line, trimMaster) => {
   const name = line?.trim_name || trimMaster?.name || 'Trim';
   const props = formatPiTrimProperties(line, trimMaster);
   const pi = line?._piNumber ? `PI ${line._piNumber}` : '';
   return [props ? `${name} — ${props}` : name, pi].filter(Boolean).join(' · ');
 };
+
+function IndentItemField({ row, options, onSelect, onClear }) {
+  const selectedId = row.indent_fabric_line || row.indent_trim_line;
+  const value = options.find((option) => option.id === selectedId && (
+    row.indent_fabric_line ? option._kind === 'fabric' : option._kind !== 'fabric'
+  )) || null;
+  return (
+    <Autocomplete
+      size="small"
+      options={options}
+      value={value}
+      onChange={(_, next) => { if (next) onSelect(next); else onClear(); }}
+      getOptionLabel={(option) => indentItemLabel(option)}
+      isOptionEqualToValue={(option, current) => option.id === current.id && option._kind === current._kind}
+      renderInput={(params) => (
+        <TextField
+          {...params}
+          size="small"
+          fullWidth
+          label="Indent item"
+          placeholder={options.length ? 'Select the indent row this order is for' : 'No indent items on the selected PI'}
+          helperText="Only this indent row is marked ordered"
+          sx={{ mt: 1 }}
+        />
+      )}
+    />
+  );
+}
 
 function PiTrimOptionContent({ line, trimMaster }) {
   const display = buildPiTrimDisplay(line, trimMaster);
@@ -1064,6 +1104,16 @@ export default function SupplierPOEditorPage() {
         combinedPcs += totalPcs;
         detailRes.forEach((res) => {
           const indent = res.data;
+          const selectedIds = new Set(
+            (indent.selected_pi_line_ids || []).map((value) => Number(value)).filter((value) => !Number.isNaN(value)),
+          );
+          const styleLines = (indent.pi_lines || []).filter((line) => (
+            !selectedIds.size || selectedIds.has(Number(line.id))
+          ));
+          const styleNames = [...new Set(styleLines.map((line) => (line.item_name || '').trim()).filter(Boolean))];
+          const styleLabel = styleNames.length === 1
+            ? styleNames[0]
+            : (styleNames.length > 1 ? styleNames.join(' / ') : '');
           (indent.trim_lines || []).forEach((tl, idx) => {
             const trimMaster = tl.trim ? trimMasterById[tl.trim] : null;
             trimEntries.push({
@@ -1072,6 +1122,7 @@ export default function SupplierPOEditorPage() {
               _optionKey: `pi-trim-${piId}-${indent.id}-${tl.id || idx}`,
               _indentNumber: indent.indent_number,
               _piNumber: piNumber,
+              _styleLabel: styleLabel,
               _label: tl.trim_name || 'Trim',
               _trimMaster: trimMaster,
               _piTotalPcs: totalPcs,
@@ -1084,6 +1135,7 @@ export default function SupplierPOEditorPage() {
               _optionKey: `pi-fabric-${piId}-${indent.id}-${fl.id || idx}`,
               _indentNumber: indent.indent_number,
               _piNumber: piNumber,
+              _styleLabel: styleLabel,
               _label: fl.material || 'Fabric',
               _piTotalPcs: totalPcs,
             });
@@ -1243,6 +1295,8 @@ export default function SupplierPOEditorPage() {
                   unit: 'MTRS',
                   unit_price: row.unit_price ?? '',
                   notes: row.notes || '',
+                  indent_trim_line: null,
+                  indent_fabric_line: row.indent_fabric_line || null,
                 };
               }
               return {
@@ -1252,6 +1306,8 @@ export default function SupplierPOEditorPage() {
                 property_values: parsePropertyLabelToValues(parsed.property_label, trimMaster),
                 property_label: parsed.property_label,
                 from_pi: isPiSourcedLabel(parsed.property_label),
+                indent_trim_line: row.indent_trim_line || null,
+                indent_fabric_line: null,
                 hsn_code: row.hsn_code || '',
                 quantity_ordered: row.quantity_ordered,
                 unit: row.unit || 'PCS',
@@ -1485,6 +1541,8 @@ export default function SupplierPOEditorPage() {
         // silently drop sticky-prefilled properties from the saved particulars text.
         property_label: formatPiTrimProperties({ property_values }, trim),
         from_pi: false,
+        indent_trim_line: null,
+        indent_fabric_line: null,
         hsn_code: (trim.hsn_code || '').trim(),
         unit: trim.default_unit || items[idx].unit,
       };
@@ -1601,6 +1659,8 @@ export default function SupplierPOEditorPage() {
         property_values: { ...(line.property_values || {}) },
         property_label: display.summary,
         from_pi: true,
+        indent_trim_line: line.id || null,
+        indent_fabric_line: null,
         hsn_code: (trimMaster?.hsn_code || '').trim(),
         unit: display.unit,
         quantity_ordered: display.orderQty || items[idx].quantity_ordered,
@@ -1624,6 +1684,8 @@ export default function SupplierPOEditorPage() {
         pi_fabric_option_key: line._optionKey || '',
         property_label,
         from_pi: true,
+        indent_trim_line: null,
+        indent_fabric_line: line.id || null,
         hsn_code: items[idx].hsn_code || '',
         unit: 'MTRS',
         quantity_ordered: display.orderQty || items[idx].quantity_ordered,
@@ -1642,7 +1704,17 @@ export default function SupplierPOEditorPage() {
         property_values: {},
         property_label: '',
         from_pi: false,
+        indent_trim_line: null,
+        indent_fabric_line: null,
       };
+      return { ...f, items };
+    });
+  };
+
+  const clearIndentItem = (idx) => {
+    setForm((f) => {
+      const items = [...f.items];
+      items[idx] = { ...items[idx], indent_trim_line: null, indent_fabric_line: null };
       return { ...f, items };
     });
   };
@@ -1709,6 +1781,8 @@ export default function SupplierPOEditorPage() {
           unit: effectiveFabricMode ? 'MTRS' : (row.unit || 'PCS'),
           unit_price: parseFloat(row.unit_price) || 0,
           notes: row.notes || '',
+          indent_trim_line: effectiveFabricMode ? null : (row.indent_trim_line || null),
+          indent_fabric_line: effectiveFabricMode ? (row.indent_fabric_line || null) : null,
         })),
       };
       if (isNew) {
@@ -2143,6 +2217,14 @@ export default function SupplierPOEditorPage() {
                           piSelected={Boolean(form.pi)}
                           onSelect={(line) => selectPiFabricLine(i, line)}
                         />
+                        {(form.reference_pi_ids?.length || form.pi) ? (
+                          <IndentItemField
+                            row={row}
+                            options={filteredPiOptions}
+                            onSelect={(line) => selectPiFabricLine(i, line)}
+                            onClear={() => clearIndentItem(i)}
+                          />
+                        ) : null}
                         <FabricPropertyFields
                           row={row}
                           onChange={(propName, value) => setFabricLineProperty(i, propName, value)}
@@ -2186,6 +2268,8 @@ export default function SupplierPOEditorPage() {
                               property_values: {},
                               property_label: '',
                               from_pi: false,
+                              indent_trim_line: null,
+                              indent_fabric_line: null,
                             };
                             return { ...f, items };
                           });
@@ -2258,6 +2342,14 @@ export default function SupplierPOEditorPage() {
                         />
                       )}
                     />
+                    {(form.reference_pi_ids?.length || form.pi) ? (
+                      <IndentItemField
+                        row={row}
+                        options={filteredPiOptions}
+                        onSelect={(line) => selectPiTrimLine(i, line)}
+                        onClear={() => clearIndentItem(i)}
+                      />
+                    ) : null}
                     {row.from_pi && row.property_label && (
                       <Box
                         sx={{

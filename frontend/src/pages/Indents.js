@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Box, Button, Typography, IconButton, Chip, Tooltip } from '@mui/material';
+import { Box, Button, Typography, IconButton, Chip, Tooltip, ToggleButton, ToggleButtonGroup } from '@mui/material';
+import { alpha, useTheme } from '@mui/material/styles';
 import { DataGrid } from '@mui/x-data-grid';
-import { Add, Edit, Delete, Visibility } from '@mui/icons-material';
+import { Add, Edit, Delete, Visibility, ViewList, AccountTree } from '@mui/icons-material';
 import PageHeader from '../components/PageHeader';
 import DataGridShell from '../components/DataGridShell';
 import IndentViewModal from '../components/indents/IndentViewModal';
@@ -25,12 +26,16 @@ const cellTextSx = {
   textOverflow: 'clip',
 };
 
+const NO_PI_REF = 'No PI Ref';
+
 export default function Indents() {
+  const theme = useTheme();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [rows, setRows]     = useState([]);
   const [loading, setLoading] = useState(true);
   const [viewId, setViewId] = useState(null);
+  const [groupByPi, setGroupByPi] = useState(false);
 
   const piFilter = searchParams.get('piId');
 
@@ -48,6 +53,20 @@ export default function Indents() {
   }, [piFilter]);
 
   useEffect(() => { load(); }, [load]);
+
+  const groupedByPi = useMemo(() => {
+    const map = new Map();
+    rows.forEach((row) => {
+      const key = String(row.pi_number || '').trim() || NO_PI_REF;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(row);
+    });
+    return [...map.entries()].sort(([a], [b]) => {
+      if (a === NO_PI_REF) return 1;
+      if (b === NO_PI_REF) return -1;
+      return a.localeCompare(b, undefined, { numeric: true });
+    });
+  }, [rows]);
 
   const handleDelete = async (id) => {
     if (!window.confirm('Delete this indent?')) return;
@@ -278,6 +297,25 @@ export default function Indents() {
     },
   ];
 
+  const groupedColumns = columns.filter((column) => column.field !== 'pi_number');
+
+  const renderGrid = (gridRows, gridColumns, { autoHeight = false, hideFooter = false } = {}) => (
+    <DataGrid
+      rows={gridRows}
+      columns={gridColumns}
+      loading={loading}
+      getRowHeight={() => 'auto'}
+      columnHeaderHeight={48}
+      sx={indentsGridSx}
+      disableRowSelectionOnClick
+      disableColumnMenu
+      autoHeight={autoHeight}
+      hideFooter={hideFooter}
+      pageSizeOptions={[25, 50]}
+      initialState={{ pagination: { paginationModel: { pageSize: 25 } } }}
+    />
+  );
+
   return (
     <Box sx={{ width: '100%', maxWidth: '100%', minWidth: 0, overflowX: 'hidden' }}>
       <PageHeader
@@ -292,18 +330,115 @@ export default function Indents() {
       />
 
       <DataGridShell sx={{ width: '100%', maxWidth: '100%', minWidth: 0, overflow: 'hidden' }}>
-        <DataGrid
-          rows={rows}
-          columns={columns}
-          loading={loading}
-          getRowHeight={() => 'auto'}
-          columnHeaderHeight={48}
-          sx={indentsGridSx}
-          disableRowSelectionOnClick
-          disableColumnMenu
-          pageSizeOptions={[25, 50]}
-          initialState={{ pagination: { paginationModel: { pageSize: 25 } } }}
-        />
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1.5,
+            flexWrap: 'wrap',
+            px: 2,
+            py: 1.25,
+            borderBottom: `1px solid ${slate[200]}`,
+            bgcolor: slate[50],
+          }}
+        >
+          <ToggleButtonGroup
+            size="small"
+            exclusive
+            value={groupByPi ? 'pi' : 'list'}
+            onChange={(_, value) => { if (value) setGroupByPi(value === 'pi'); }}
+            aria-label="Indent table grouping"
+          >
+            <ToggleButton value="list" sx={{ textTransform: 'none', fontWeight: 700, px: 1.5 }}>
+              <ViewList fontSize="small" sx={{ mr: 0.75 }} />
+              List
+            </ToggleButton>
+            <ToggleButton value="pi" sx={{ textTransform: 'none', fontWeight: 700, px: 1.5 }}>
+              <AccountTree fontSize="small" sx={{ mr: 0.75 }} />
+              Group by PI Ref
+            </ToggleButton>
+          </ToggleButtonGroup>
+          <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 600 }}>
+            {rows.length} {rows.length === 1 ? 'indent' : 'indents'}
+            {groupByPi ? ` · ${groupedByPi.length} ${groupedByPi.length === 1 ? 'PI ref' : 'PI refs'}` : ''}
+          </Typography>
+        </Box>
+
+        {!groupByPi ? (
+          <Box sx={{ height: { xs: 'calc(100vh - 280px)', md: 'calc(100vh - 260px)' }, minHeight: 420 }}>
+            {renderGrid(rows, columns)}
+          </Box>
+        ) : (
+          <Box sx={{ width: '100%', minWidth: 0, px: { xs: 1, sm: 1.5 }, py: 1.5, bgcolor: '#fff' }}>
+            {loading && rows.length === 0 ? (
+              renderGrid([], groupedColumns)
+            ) : groupedByPi.length === 0 ? (
+              <Typography color="text.secondary" textAlign="center" py={4}>
+                No indents yet.
+              </Typography>
+            ) : (
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, width: '100%', minWidth: 0 }}>
+                {groupedByPi.map(([piRef, items]) => {
+                  const buyerPos = [...new Set(items.map((row) => row.pi_ref).filter(Boolean))];
+                  const qty = items.reduce((sum, row) => sum + Number(row.total_qty || 0), 0);
+                  return (
+                    <Box
+                      key={piRef}
+                      sx={{
+                        width: '100%',
+                        minWidth: 0,
+                        borderRadius: 2,
+                        border: `1px solid ${alpha(slate[200], 0.95)}`,
+                        overflow: 'hidden',
+                        bgcolor: '#fff',
+                        '& .MuiDataGrid-root': { width: '100%' },
+                      }}
+                    >
+                      <Box
+                        sx={{
+                          px: 2,
+                          py: 1,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 1.25,
+                          flexWrap: 'wrap',
+                          bgcolor: alpha(theme.palette.primary.main, 0.06),
+                          borderBottom: `1px solid ${alpha(slate[200], 0.9)}`,
+                        }}
+                      >
+                        <Typography
+                          sx={{
+                            fontFamily: 'monospace',
+                            fontWeight: 700,
+                            fontSize: '0.85rem',
+                            color: theme.palette.primary.dark,
+                          }}
+                        >
+                          {piRef}
+                        </Typography>
+                        <Chip
+                          size="small"
+                          label={`${items.length} ${items.length === 1 ? 'indent' : 'indents'}`}
+                          sx={{ height: 22, fontWeight: 700, fontSize: '0.7rem' }}
+                        />
+                        <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                          {qty.toLocaleString()} pcs
+                          {buyerPos.length === 1 ? ` · PO ${buyerPos[0]}` : ''}
+                          {buyerPos.length > 1 ? ` · ${buyerPos.length} buyer POs` : ''}
+                        </Typography>
+                      </Box>
+                      {renderGrid(items, groupedColumns, {
+                        autoHeight: true,
+                        hideFooter: items.length <= 25,
+                      })}
+                    </Box>
+                  );
+                })}
+              </Box>
+            )}
+          </Box>
+        )}
       </DataGridShell>
 
       <IndentViewModal

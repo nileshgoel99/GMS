@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import {
-  Dialog, DialogTitle, DialogContent, DialogActions,
+  Dialog, DialogTitle, DialogContent, DialogActions, Paper,
   Box, Button, Typography, Chip, Divider, CircularProgress,
   Table, TableHead, TableBody, TableRow, TableCell, Grid, IconButton,
 } from '@mui/material';
@@ -77,7 +77,7 @@ const InfoItem = ({ label, value }) => (
   </Box>
 );
 
-export default function IndentViewModal({ open, indentId, onClose }) {
+export default function IndentViewModal({ open, indentId, onClose, page = false }) {
   const [loading, setLoading] = useState(false);
   const [indent, setIndent] = useState(null);
   const [trimsMap, setTrimsMap] = useState({});
@@ -153,9 +153,17 @@ export default function IndentViewModal({ open, indentId, onClose }) {
       : master.supplier_name;
   };
 
+  const Frame = page ? Paper : Dialog;
+  const TitleBar = page ? Box : DialogTitle;
+  const Body = page ? Box : DialogContent;
+  const Footer = page ? Box : DialogActions;
+  const frameProps = page
+    ? { elevation: 0, sx: { borderRadius: 2, border: `1px solid ${slate[200]}`, bgcolor: '#fff', overflow: 'hidden' } }
+    : { open, onClose, maxWidth: 'lg', fullWidth: true, PaperProps: { sx: { borderRadius: 2, maxHeight: '92vh' } } };
+
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth PaperProps={{ sx: { borderRadius: 2, maxHeight: '92vh' } }}>
-      <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 2, px: 2.5 }}>
+    <Frame {...frameProps}>
+      <TitleBar sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 2, px: 2.5 }}>
         <Assignment sx={{ color: 'primary.main' }} />
         <Box sx={{ flex: 1 }}>
           <Typography sx={{ fontWeight: 800, fontSize: '1.05rem' }}>
@@ -172,10 +180,10 @@ export default function IndentViewModal({ open, indentId, onClose }) {
             sx={{ fontWeight: 700, fontSize: '0.68rem', mr: 1 }} />
         )}
         <IconButton size="small" onClick={onClose}><Close /></IconButton>
-      </DialogTitle>
+      </TitleBar>
       <Divider />
 
-      <DialogContent sx={{ px: 2.5, py: 2 }}>
+      <Body sx={{ px: 2.5, py: 2 }}>
         {loading && (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
             <CircularProgress />
@@ -363,18 +371,18 @@ export default function IndentViewModal({ open, indentId, onClose }) {
             )}
           </Box>
         )}
-      </DialogContent>
+      </Body>
 
-      <DialogActions sx={{ px: 2.5, py: 2 }}>
-        <Button onClick={onClose} sx={{ fontWeight: 700, textTransform: 'none' }}>Close</Button>
-      </DialogActions>
+      <Footer sx={{ px: 2.5, py: 2, display: 'flex', justifyContent: 'flex-end' }}>
+        <Button onClick={onClose} sx={{ fontWeight: 700, textTransform: 'none' }}>{page ? 'Back to indents' : 'Close'}</Button>
+      </Footer>
       <TrimOrderHistoryModal
         open={Boolean(history)}
         trim={history ? { name: history.name } : null}
         orders={history?.orders || []}
         onClose={() => setHistory(null)}
       />
-    </Dialog>
+    </Frame>
   );
 }
 

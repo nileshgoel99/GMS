@@ -26,6 +26,7 @@ import Production from './pages/Production';
 import Cuttings from './pages/Cuttings';
 import CuttingEditorPage from './pages/CuttingEditorPage';
 import Indents from './pages/Indents';
+import IndentViewPage from './pages/IndentViewPage';
 import IndentEditorPage from './pages/IndentEditorPage';
 import TrimsLibraryPage from './pages/TrimsLibraryPage';
 import PricingStudioPage from './pages/PricingStudioPage';
@@ -68,6 +69,7 @@ const router = createBrowserRouter([
       { path: 'orders/pi/:id/view', element: <PIViewPage /> },
       { path: 'orders', element: <Orders /> },
       { path: 'indents', element: <Indents /> },
+      { path: 'indents/:id/view', element: <IndentViewPage /> },
       { path: 'indents/:id', element: <IndentEditorPage /> },
       { path: 'trims', element: <TrimsLibraryPage /> },
       { path: 'pricing/:id', element: <PricingStudioEditorPage /> },

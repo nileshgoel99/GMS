@@ -356,6 +356,30 @@ class ProformaInvoiceSerializer(serializers.ModelSerializer):
         _sync_pi_totals(pi)
         return pi
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        indent_refs = []
+        for indent in instance.indents.all():
+            ids = set()
+            for value in indent.selected_pi_line_ids or []:
+                try:
+                    ids.add(int(value))
+                except (TypeError, ValueError):
+                    continue
+            indent_refs.append((indent, ids))
+        for line in data.get('lines') or []:
+            try:
+                line_id = int(line.get('id'))
+            except (TypeError, ValueError):
+                line['indents'] = []
+                continue
+            line['indents'] = [
+                {'id': indent.id, 'indent_number': indent.indent_number}
+                for indent, ids in indent_refs
+                if not ids or line_id in ids
+            ]
+        return data
+
     def update(self, instance, validated_data):
         lines_data = validated_data.pop('lines', None)
 

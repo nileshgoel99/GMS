@@ -73,24 +73,47 @@ def _pi_items(pi):
     return items
 
 
+def _buyer_po_payload(pi):
+    rows = []
+    for po in pi.buyer_pos.all():
+        rows.append({
+            'id': po.id,
+            'po_number': po.po_number or '',
+            'ex_factory_date': po.ex_factory_date.isoformat() if po.ex_factory_date else None,
+        })
+    rows.sort(key=lambda row: row['id'])
+    return rows
+
+
+def dispatch_plan_item(pi, today):
+    dispatch_on = pi.dispatch_on
+    items = _pi_items(pi)
+    return {
+        'id': pi.id,
+        'pi_number': pi.pi_number,
+        'client_name': pi.client_name,
+        'buyer_po_number': pi.buyer_po_number or '',
+        'garment_type': pi.garment_type or '',
+        'quantity': pi.quantity or sum(item['quantity'] for item in items),
+        'status': pi.status,
+        'ex_factory_date': dispatch_on.isoformat(),
+        'days_remaining': (dispatch_on - today).days,
+        'buyer_pos': _buyer_po_payload(pi),
+        'lines': items,
+    }
+
+
+def dispatch_plan_item_for(pi_id, today=None):
+    today = today or date.today()
+    pi = dispatch_plan_queryset(today).filter(pk=pi_id).first()
+    if not pi:
+        return None
+    return dispatch_plan_item(pi, today)
+
+
 def dispatch_plan_payload(today=None):
     today = today or date.today()
-    rows = []
-    for pi in dispatch_plan_queryset(today):
-        dispatch_on = pi.dispatch_on
-        items = _pi_items(pi)
-        rows.append({
-            'id': pi.id,
-            'pi_number': pi.pi_number,
-            'client_name': pi.client_name,
-            'buyer_po_number': pi.buyer_po_number or '',
-            'garment_type': pi.garment_type or '',
-            'quantity': pi.quantity or sum(item['quantity'] for item in items),
-            'status': pi.status,
-            'ex_factory_date': dispatch_on.isoformat(),
-            'days_remaining': (dispatch_on - today).days,
-            'lines': items,
-        })
+    rows = [dispatch_plan_item(pi, today) for pi in dispatch_plan_queryset(today)]
     return {
         'horizon_days': DISPATCH_HORIZON_DAYS,
         'count': len(rows),
