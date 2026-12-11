@@ -633,7 +633,9 @@ class ItemIndentTemplateViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class BuyerPOViewSet(viewsets.ModelViewSet):
-    queryset = BuyerPO.objects.all().select_related('customer', 'pi', 'created_by').prefetch_related('lines')
+    queryset = BuyerPO.objects.all().select_related('customer', 'pi', 'created_by').prefetch_related(
+        'lines', 'pi__lines', 'pi__indents',
+    )
     serializer_class = BuyerPOSerializer
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['status', 'customer', 'currency']

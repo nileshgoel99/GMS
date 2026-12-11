@@ -103,10 +103,10 @@ export function BuyerPoDetailDialog({ poId, onClose, onEdit, onGeneratePI, onCre
       <Box sx={{ bgcolor: slate[900], px: 3, py: 2.5, display: 'flex', alignItems: 'center', gap: 2 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography sx={{ fontSize: '0.65rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', color: alpha('#fff', 0.45), mb: 0.25 }}>
-            Purchase Order
+            {po?.pi_ref ? `PI ${po.pi_ref}` : 'Proforma invoice'}
           </Typography>
           <Typography sx={{ fontWeight: 800, fontSize: '1.05rem', color: '#fff', letterSpacing: '-0.01em' }}>
-            Buyer PO details
+            PI Details
           </Typography>
         </Box>
         {po && (
@@ -242,6 +242,26 @@ export function BuyerPoDetailDialog({ poId, onClose, onEdit, onGeneratePI, onCre
                       </Typography>
                     )}
                     <Typography sx={{ fontWeight: 700, fontSize: '0.92rem', color: slate[800] }}>{line.item_name}</Typography>
+                    {(line.indents || []).map((indent) => (
+                      <Typography
+                        key={indent.id}
+                        component="a"
+                        href={`/indents/${indent.id}/view`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        sx={{
+                          fontSize: '0.75rem',
+                          fontWeight: 800,
+                          color: '#7c3aed',
+                          textDecoration: 'none',
+                          fontFamily: '"IBM Plex Mono", monospace',
+                          '&:hover': { textDecoration: 'underline' },
+                        }}
+                      >
+                        {indent.indent_number}
+                      </Typography>
+                    ))}
                     {line.is_fabric && (
                       <Chip label="Fabric order" size="small" sx={{ height: 22, fontSize: '0.68rem', fontWeight: 800, bgcolor: alpha('#0f766e', 0.1), color: '#0f766e' }} />
                     )}

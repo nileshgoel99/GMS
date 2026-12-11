@@ -1055,6 +1055,33 @@ class BuyerPOListSerializer(serializers.ModelSerializer):
         return obj.lines.count()
 
 
+def _attach_buyer_po_line_indents(po, lines_data):
+    """Copy each linked PI line's indent numbers onto the matching buyer PO line."""
+    pi = getattr(po, 'pi', None)
+    if pi is None:
+        for line in lines_data:
+            line['indents'] = []
+        return
+    refs = []
+    for indent in pi.indents.all():
+        ids = set()
+        for value in indent.selected_pi_line_ids or []:
+            try:
+                ids.add(int(value))
+            except (TypeError, ValueError):
+                continue
+        refs.append(({'id': indent.id, 'indent_number': indent.indent_number}, ids))
+    buckets = {}
+    for line in pi.lines.all().order_by('line_number', 'id'):
+        key = _pi_line_match_key(line.item_name, line.color, line.item_code)
+        payload = [ref for ref, ids in refs if not ids or line.id in ids]
+        buckets.setdefault(key, []).append(payload)
+    for line in lines_data:
+        key = _pi_line_match_key(line.get('item_name'), line.get('color'), line.get('item_code'))
+        queue = buckets.get(key) or []
+        line['indents'] = queue.pop(0) if queue else []
+
+
 class BuyerPOSerializer(serializers.ModelSerializer):
     lines = BuyerPOLineSerializer(many=True)
     customer_name = serializers.SerializerMethodField()
@@ -1108,6 +1135,11 @@ class BuyerPOSerializer(serializers.ModelSerializer):
         if not obj.pi_id:
             return 0
         return obj.pi.indents.count()
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        _attach_buyer_po_line_indents(instance, data.get('lines') or [])
+        return data
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
