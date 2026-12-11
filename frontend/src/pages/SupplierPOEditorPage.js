@@ -277,50 +277,12 @@ const buildPiTrimDisplay = (line, trimMaster) => {
   };
 };
 
-const indentItemLabel = (line) => {
-  const name = line?._kind === 'fabric'
-    ? (line.material || line._label || 'Fabric')
-    : (line?.trim_name || line?._label || 'Trim');
-  const props = line?._kind === 'fabric'
-    ? formatPiFabricProperties(line)
-    : formatPiTrimProperties(line, line?._trimMaster);
-  return [line?._styleLabel, line?._indentNumber, name, props].filter(Boolean).join(' · ');
-};
-
 const formatPiTrimOptionLabel = (line, trimMaster) => {
   const name = line?.trim_name || trimMaster?.name || 'Trim';
   const props = formatPiTrimProperties(line, trimMaster);
   const pi = line?._piNumber ? `PI ${line._piNumber}` : '';
   return [props ? `${name} — ${props}` : name, pi].filter(Boolean).join(' · ');
 };
-
-function IndentItemField({ row, options, onSelect, onClear }) {
-  const selectedId = row.indent_fabric_line || row.indent_trim_line;
-  const value = options.find((option) => option.id === selectedId && (
-    row.indent_fabric_line ? option._kind === 'fabric' : option._kind !== 'fabric'
-  )) || null;
-  return (
-    <Autocomplete
-      size="small"
-      options={options}
-      value={value}
-      onChange={(_, next) => { if (next) onSelect(next); else onClear(); }}
-      getOptionLabel={(option) => indentItemLabel(option)}
-      isOptionEqualToValue={(option, current) => option.id === current.id && option._kind === current._kind}
-      renderInput={(params) => (
-        <TextField
-          {...params}
-          size="small"
-          fullWidth
-          label="Indent item"
-          placeholder={options.length ? 'Select the indent row this order is for' : 'No indent items on the selected PI'}
-          helperText="Only this indent row is marked ordered"
-          sx={{ mt: 1 }}
-        />
-      )}
-    />
-  );
-}
 
 function PiTrimOptionContent({ line, trimMaster }) {
   const display = buildPiTrimDisplay(line, trimMaster);
@@ -1003,6 +965,10 @@ export default function SupplierPOEditorPage() {
   const [buyerPoList, setBuyerPoList] = useState([]);
   const [company, setCompany] = useState(null);
   const [piTrimOptions, setPiTrimOptions] = useState([]);
+  const [piIndents, setPiIndents] = useState([]);
+  const [selectedIndentId, setSelectedIndentId] = useState(null);
+  const indentTouched = useRef(false);
+  const itemsRef = useRef([]);
   const [piTrimsLoading, setPiTrimsLoading] = useState(false);
   const [piTotalPcs, setPiTotalPcs] = useState(0);
   const [poNumberLoading, setPoNumberLoading] = useState(false);
@@ -1071,10 +1037,12 @@ export default function SupplierPOEditorPage() {
     const requestId = ++piLoadSeq.current;
     if (!ids.length) {
       setPiTrimOptions([]);
+      setPiIndents([]);
       setPiTotalPcs(0);
       return;
     }
     setPiTrimsLoading(true);
+    setPiIndents([]);
     try {
       const trimMasterById = {};
       trims.forEach((t) => { trimMasterById[t.id] = t; });
@@ -1099,11 +1067,18 @@ export default function SupplierPOEditorPage() {
       // contiguous — required for groupBy to render one "From PI indent" section each.
       const trimEntries = [];
       const fabricEntries = [];
+      const indentRows = [];
       let combinedPcs = 0;
       perPi.forEach(({ piId, piNumber, totalPcs, detailRes }) => {
         combinedPcs += totalPcs;
         detailRes.forEach((res) => {
           const indent = res.data;
+          indentRows.push({
+            id: indent.id,
+            indent_number: indent.indent_number,
+            piId,
+            piNumber,
+          });
           const selectedIds = new Set(
             (indent.selected_pi_line_ids || []).map((value) => Number(value)).filter((value) => !Number.isNaN(value)),
           );
@@ -1120,6 +1095,7 @@ export default function SupplierPOEditorPage() {
               ...tl,
               _kind: 'trim',
               _optionKey: `pi-trim-${piId}-${indent.id}-${tl.id || idx}`,
+              _indentId: indent.id,
               _indentNumber: indent.indent_number,
               _piNumber: piNumber,
               _styleLabel: styleLabel,
@@ -1133,6 +1109,7 @@ export default function SupplierPOEditorPage() {
               ...fl,
               _kind: 'fabric',
               _optionKey: `pi-fabric-${piId}-${indent.id}-${fl.id || idx}`,
+              _indentId: indent.id,
               _indentNumber: indent.indent_number,
               _piNumber: piNumber,
               _styleLabel: styleLabel,
@@ -1143,11 +1120,13 @@ export default function SupplierPOEditorPage() {
         });
       });
       setPiTrimOptions([...trimEntries, ...fabricEntries]);
+      setPiIndents(indentRows);
       setPiTotalPcs(combinedPcs);
     } catch (e) {
       if (requestId !== piLoadSeq.current) return;
       console.error(e);
       setPiTrimOptions([]);
+      setPiIndents([]);
       setPiTotalPcs(0);
     } finally {
       if (requestId === piLoadSeq.current) setPiTrimsLoading(false);
@@ -1159,14 +1138,51 @@ export default function SupplierPOEditorPage() {
     loadPiTrims(referencePiKey ? referencePiKey.split(',').map((id) => Number(id)) : []);
   }, [referencePiKey, loadPiTrims]);
 
+  itemsRef.current = form.items;
+  useEffect(() => {
+    if (!piIndents.length) {
+      if (!indentTouched.current) setSelectedIndentId(null);
+      return;
+    }
+    if (indentTouched.current) {
+      setSelectedIndentId((current) => (
+        current && piIndents.some((indent) => indent.id === current) ? current : null
+      ));
+      return;
+    }
+    const linked = new Set();
+    itemsRef.current.forEach((row) => {
+      const linkId = row.indent_fabric_line || row.indent_trim_line;
+      if (!linkId) return;
+      const match = piTrimOptions.find((option) => (
+        option.id === linkId
+        && (row.indent_fabric_line ? option._kind === 'fabric' : option._kind !== 'fabric')
+      ));
+      if (match?._indentId) linked.add(match._indentId);
+    });
+    if (linked.size === 1) {
+      const only = [...linked][0];
+      if (piIndents.some((indent) => indent.id === only)) {
+        setSelectedIndentId(only);
+        return;
+      }
+    }
+    setSelectedIndentId(piIndents.length === 1 ? piIndents[0].id : null);
+  }, [piIndents, piTrimOptions]);
+
   // Mode filter applies only when raising a new PO. Editing keeps the full picker so
   // existing fabric/trim lines remain selectable.
   const filteredPiOptions = useMemo(() => {
-    if (!isNew && !effectiveFabricMode) return piTrimOptions;
-    return effectiveFabricMode
-      ? piTrimOptions.filter((o) => o._kind === 'fabric')
-      : piTrimOptions.filter((o) => o._kind !== 'fabric');
-  }, [piTrimOptions, effectiveFabricMode, isNew]);
+    let options = piTrimOptions;
+    if (isNew || effectiveFabricMode) {
+      options = effectiveFabricMode
+        ? options.filter((o) => o._kind === 'fabric')
+        : options.filter((o) => o._kind !== 'fabric');
+    }
+    if (!piIndents.length) return options;
+    if (!selectedIndentId) return [];
+    return options.filter((o) => o._indentId === selectedIndentId);
+  }, [piTrimOptions, effectiveFabricMode, isNew, piIndents.length, selectedIndentId]);
 
   // Re-link saved fabric rows to PI indent options once PI fabric lines are loaded.
   useEffect(() => {
@@ -1495,6 +1511,8 @@ export default function SupplierPOEditorPage() {
         buyerPos.push(match);
       }
     });
+    indentTouched.current = false;
+    setSelectedIndentId(null);
     setForm((f) => ({
       ...f,
       reference_pi_ids: ids,
@@ -1503,6 +1521,33 @@ export default function SupplierPOEditorPage() {
       buyer_po: buyerPos[0]?.id || null,
       reference_number: buyerPos.map((b) => b.po_number).filter(Boolean).join(', '),
     }));
+  };
+
+  const chooseIndent = (indent) => {
+    indentTouched.current = true;
+    const nextId = indent?.id || null;
+    setSelectedIndentId(nextId);
+    if (!nextId) return;
+    setForm((f) => {
+      const items = f.items.map((row) => {
+        const linkId = row.indent_fabric_line || row.indent_trim_line;
+        if (!linkId) return row;
+        const match = piTrimOptions.find((option) => (
+          option.id === linkId
+          && (row.indent_fabric_line ? option._kind === 'fabric' : option._kind !== 'fabric')
+        ));
+        if (match && match._indentId !== nextId) {
+          return {
+            ...row,
+            indent_trim_line: null,
+            indent_fabric_line: null,
+            from_pi: false,
+          };
+        }
+        return row;
+      });
+      return { ...f, items };
+    });
   };
 
   const setLine = (idx, field, value) => {
@@ -1707,14 +1752,6 @@ export default function SupplierPOEditorPage() {
         indent_trim_line: null,
         indent_fabric_line: null,
       };
-      return { ...f, items };
-    });
-  };
-
-  const clearIndentItem = (idx) => {
-    setForm((f) => {
-      const items = [...f.items];
-      items[idx] = { ...items[idx], indent_trim_line: null, indent_fabric_line: null };
       return { ...f, items };
     });
   };
@@ -1956,7 +1993,7 @@ export default function SupplierPOEditorPage() {
         {/* References — user picks PIs; buyer POs follow automatically */}
         <OrderSectionTitle>References</OrderSectionTitle>
         <Grid container spacing={1.5} sx={{ mb: 2 }}>
-          <Grid item xs={12} sm={6} md={6}>
+          <Grid item xs={12} sm={6} md={4}>
             <Autocomplete
               multiple
               options={piList}
@@ -1979,7 +2016,40 @@ export default function SupplierPOEditorPage() {
               )}
             />
           </Grid>
-          <Grid item xs={12} sm={6} md={6}>
+          <Grid item xs={12} sm={6} md={4}>
+            <Autocomplete
+              options={piIndents}
+              value={piIndents.find((indent) => indent.id === selectedIndentId) || null}
+              onChange={(_, indent) => chooseIndent(indent)}
+              disabled={!form.reference_pi_ids.length || piTrimsLoading}
+              getOptionLabel={(indent) => (
+                form.reference_pi_ids.length > 1 && indent.piNumber
+                  ? `${indent.indent_number} — ${indent.piNumber}`
+                  : (indent.indent_number || '')
+              )}
+              isOptionEqualToValue={(a, b) => a.id === b.id}
+              renderInput={(params) => (
+                <TextField
+                  {...params}
+                  size="small"
+                  fullWidth
+                  label="Indent"
+                  placeholder={form.reference_pi_ids.length ? 'Select an indent' : 'Select a reference PI first'}
+                  helperText={
+                    !form.reference_pi_ids.length
+                      ? 'Select a reference PI first'
+                      : piTrimsLoading
+                        ? 'Loading indents for the selected PI…'
+                        : piIndents.length
+                          ? 'Only indents raised against the selected PI'
+                          : 'No indent is linked to the selected PI'
+                  }
+                  sx={sxInput}
+                />
+              )}
+            />
+          </Grid>
+          <Grid item xs={12} sm={6} md={4}>
             <TextField
               fullWidth
               size="small"
@@ -2148,7 +2218,9 @@ export default function SupplierPOEditorPage() {
             <Typography sx={{ fontSize: '0.68rem', color: slate[500], fontWeight: 600 }}>
               {piTrimsLoading
                 ? (effectiveFabricMode ? 'Loading fabrics from PI…' : 'Loading trims from PI…')
-                : hasPiTrims
+                : piIndents.length > 0 && !selectedIndentId
+                  ? 'Select an indent to list its items'
+                  : hasPiTrims
                   ? (effectiveFabricMode
                     ? `${filteredPiOptions.length} PI fabric line(s) · PI total ${formatQty(piTotalPcs)} pcs`
                     : `${filteredPiOptions.length} PI trim variant(s) · ${filteredLibraryTrims.length} library trim(s) · PI total ${formatQty(piTotalPcs)} pcs`)
@@ -2217,14 +2289,6 @@ export default function SupplierPOEditorPage() {
                           piSelected={Boolean(form.pi)}
                           onSelect={(line) => selectPiFabricLine(i, line)}
                         />
-                        {(form.reference_pi_ids?.length || form.pi) ? (
-                          <IndentItemField
-                            row={row}
-                            options={filteredPiOptions}
-                            onSelect={(line) => selectPiFabricLine(i, line)}
-                            onClear={() => clearIndentItem(i)}
-                          />
-                        ) : null}
                         <FabricPropertyFields
                           row={row}
                           onChange={(propName, value) => setFabricLineProperty(i, propName, value)}
@@ -2342,14 +2406,6 @@ export default function SupplierPOEditorPage() {
                         />
                       )}
                     />
-                    {(form.reference_pi_ids?.length || form.pi) ? (
-                      <IndentItemField
-                        row={row}
-                        options={filteredPiOptions}
-                        onSelect={(line) => selectPiTrimLine(i, line)}
-                        onClear={() => clearIndentItem(i)}
-                      />
-                    ) : null}
                     {row.from_pi && row.property_label && (
                       <Box
                         sx={{
