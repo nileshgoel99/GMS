@@ -14,7 +14,7 @@ import {
 import { ordersAPI, procurementAPI, suppliersAPI, companyAPI } from '../services/api';
 import { slate, sectionPaperSxByIndex, warm } from '../theme/appTheme';
 import { resolveTaxModeFromStates } from '../utils/gstSupplyType';
-import { formatDateDisplay } from '../utils/formatDate';
+import { formatDateDMY } from '../utils/formatDate';
 import AppDateField from '../components/AppDateField';
 import {
   isNumericTrimProperty,
@@ -318,6 +318,12 @@ const linkRowToIndent = (row, indentId, options) => {
   }
   return { ...row, indent: indentId, indent_trim_line: match.id || null, indent_fabric_line: null };
 };
+
+const indentChoiceLabel = (indent, showPi) => [
+  indent?.indent_number || '',
+  formatDateDMY(indent?.indent_date),
+  showPi && indent?.piNumber ? indent.piNumber : '',
+].filter(Boolean).join(' — ');
 
 const formatPiTrimOptionLabel = (line, trimMaster) => {
   const name = line?.trim_name || trimMaster?.name || 'Trim';
@@ -1118,6 +1124,7 @@ export default function SupplierPOEditorPage() {
           indentRows.push({
             id: indent.id,
             indent_number: indent.indent_number,
+            indent_date: indent.indent_date || '',
             piId,
             piNumber,
           });
@@ -2099,10 +2106,9 @@ export default function SupplierPOEditorPage() {
               value={piIndents.find((indent) => indent.id === selectedIndentId) || null}
               onChange={(_, indent) => chooseIndent(indent)}
               disabled={!form.reference_pi_ids.length || piTrimsLoading}
-              getOptionLabel={(indent) => (
-                form.reference_pi_ids.length > 1 && indent.piNumber
-                  ? `${indent.indent_number} — ${indent.piNumber}`
-                  : (indent.indent_number || '')
+              getOptionLabel={(indent) => indentChoiceLabel(
+                indent,
+                form.reference_pi_ids.length > 1,
               )}
               isOptionEqualToValue={(a, b) => a.id === b.id}
               renderInput={(params) => (
@@ -2372,10 +2378,9 @@ export default function SupplierPOEditorPage() {
                             options={piIndents}
                             value={piIndents.find((indent) => indent.id === row.indent) || null}
                             onChange={(_, indent) => assignLineIndent(i, indent)}
-                            getOptionLabel={(indent) => (
-                              form.reference_pi_ids.length > 1 && indent.piNumber
-                                ? `${indent.indent_number} — ${indent.piNumber}`
-                                : (indent.indent_number || '')
+                            getOptionLabel={(indent) => indentChoiceLabel(
+                              indent,
+                              form.reference_pi_ids.length > 1,
                             )}
                             isOptionEqualToValue={(a, b) => a.id === b.id}
                             renderInput={(params) => (
@@ -2513,10 +2518,9 @@ export default function SupplierPOEditorPage() {
                         options={piIndents}
                         value={piIndents.find((indent) => indent.id === row.indent) || null}
                         onChange={(_, indent) => assignLineIndent(i, indent)}
-                        getOptionLabel={(indent) => (
-                          form.reference_pi_ids.length > 1 && indent.piNumber
-                            ? `${indent.indent_number} — ${indent.piNumber}`
-                            : (indent.indent_number || '')
+                        getOptionLabel={(indent) => indentChoiceLabel(
+                          indent,
+                          form.reference_pi_ids.length > 1,
                         )}
                         isOptionEqualToValue={(a, b) => a.id === b.id}
                         renderInput={(params) => (
