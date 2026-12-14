@@ -47,6 +47,7 @@ import {
   Warehouse as WarehouseIcon,
   ConfirmationNumber as ConfirmationNumberIcon,
   Email as EmailIcon,
+  Assessment as AssessmentIcon,
   BugReport as BugReportIcon,
   ContentCut as ContentCutIcon,
   PrecisionManufacturing as PrecisionManufacturingIcon,
@@ -141,6 +142,7 @@ const navGroups = [
       { text: 'Company details', icon: <BusinessIcon />, path: '/company', module: 'company' },
       { text: 'Users & roles', icon: <ManageAccountsIcon />, path: '/users', module: 'users' },
       { text: 'Test email', icon: <EmailIcon />, path: '/test-email', module: null, adminUsername: 'admin' },
+      { text: 'Email Report', icon: <AssessmentIcon />, path: '/email-report', module: null, adminUsername: 'admin' },
     ],
   },
   {
@@ -179,6 +181,7 @@ const routeMeta = {
   '/users': { title: 'Users & roles' },
   '/tickets': { title: 'Tickets' },
   '/test-email': { title: 'Test email' },
+  '/email-report': { title: 'Email Report' },
 };
 
 const pathMatchesNav = (pathname, path) => {

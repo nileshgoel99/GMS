@@ -7,8 +7,10 @@ from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from botocore.exceptions import ClientError
+
 from orders.dispatch_digest import buyer_pos_due_for_dispatch, render_dispatch_digest
-from orders.models import BuyerPO, BuyerPOLine, ProformaInvoice
+from orders.models import BuyerPO, BuyerPOLine, DispatchEmailLog, ProformaInvoice
 
 
 class DispatchDigestTests(TestCase):
@@ -100,6 +102,57 @@ class DispatchDigestTestEmailApiTests(TestCase):
         kwargs = boto_client.return_value.send_email.call_args.kwargs
         self.assertEqual(kwargs['Destination']['ToAddresses'], ['executive@example.com'])
         self.assertEqual(kwargs['Source'], 'Weavecore <brief@example.com>')
+        log = DispatchEmailLog.objects.get()
+        self.assertEqual(log.status, DispatchEmailLog.STATUS_SENT)
+        self.assertEqual(log.kind, DispatchEmailLog.KIND_TEST)
+        self.assertEqual(log.recipients, ['executive@example.com'])
+
+    @patch('boto3.client')
+    def test_a_rejected_send_is_stored_with_the_error(self, boto_client):
+        boto_client.return_value.send_email.side_effect = ClientError(
+            {'Error': {'Code': 'MessageRejected', 'Message': 'Email address is not verified.'}},
+            'SendEmail',
+        )
+        self.client.force_authenticate(self.admin)
+        response = self.client.post(
+            '/api/orders/dispatch-digest/test/',
+            {'email': 'executive@example.com'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        log = DispatchEmailLog.objects.get()
+        self.assertEqual(log.status, DispatchEmailLog.STATUS_FAILED)
+        self.assertIn('MessageRejected', log.error)
+        self.assertIn('not verified', log.error)
+
+    def test_admin_report_lists_sent_and_failed_addresses(self):
+        DispatchEmailLog.objects.create(
+            kind=DispatchEmailLog.KIND_SCHEDULED,
+            status=DispatchEmailLog.STATUS_SENT,
+            recipients=['one@example.com', 'two@example.com'],
+            from_email='notifications@weavecore.in',
+        )
+        DispatchEmailLog.objects.create(
+            kind=DispatchEmailLog.KIND_TEST,
+            status=DispatchEmailLog.STATUS_FAILED,
+            recipients=['three@example.com'],
+            error='MessageRejected: Email address is not verified.',
+        )
+        self.client.force_authenticate(self.admin)
+        response = self.client.get('/api/orders/dispatch-digest/report/')
+        self.assertEqual(response.status_code, 200)
+        day = response.data['days'][0]
+        self.assertEqual(day['sent_count'], 2)
+        self.assertEqual(day['failed_count'], 1)
+        errors = [send['error'] for send in day['sends']]
+        self.assertIn('MessageRejected: Email address is not verified.', errors)
+        addresses = [address for send in day['sends'] for address in send['recipients']]
+        self.assertEqual(addresses, ['three@example.com', 'one@example.com', 'two@example.com'])
+
+    def test_other_users_cannot_read_the_report(self):
+        self.client.force_authenticate(self.other)
+        response = self.client.get('/api/orders/dispatch-digest/report/')
+        self.assertEqual(response.status_code, 403)
 
     def test_other_users_cannot_send_a_test(self):
         self.client.force_authenticate(self.other)

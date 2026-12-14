@@ -41,6 +41,7 @@ import ProfilePage from './pages/ProfilePage';
 import DocumentationRoute from './components/DocumentationRoute';
 import TicketsPage from './pages/TicketsPage';
 import TestEmailPage from './pages/TestEmailPage';
+import EmailReportPage from './pages/EmailReportPage';
 
 import LandingPage from './pages/LandingPage';
 
@@ -101,6 +102,7 @@ const router = createBrowserRouter([
         ),
       },
       { path: 'test-email', element: <TestEmailPage /> },
+      { path: 'email-report', element: <EmailReportPage /> },
       {
         path: 'tickets',
         element: (

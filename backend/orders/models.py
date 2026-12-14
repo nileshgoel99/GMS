@@ -716,3 +716,28 @@ class PricingLine(models.Model):
     def __str__(self):
         return self.item_name
 
+
+class DispatchEmailLog(models.Model):
+    """One attempt to send the morning dispatch brief."""
+
+    KIND_SCHEDULED = 'scheduled'
+    KIND_TEST = 'test'
+    STATUS_SENT = 'sent'
+    STATUS_FAILED = 'failed'
+
+    kind = models.CharField(max_length=20, default=KIND_SCHEDULED)
+    status = models.CharField(max_length=20)
+    recipients = models.JSONField(default=list, blank=True)
+    subject = models.CharField(max_length=300, blank=True, default='')
+    order_count = models.PositiveIntegerField(default=0)
+    from_email = models.CharField(max_length=254, blank=True, default='')
+    message_id = models.CharField(max_length=200, blank=True, default='')
+    error = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.status} {self.created_at:%Y-%m-%d %H:%M}'
+

@@ -1,5 +1,6 @@
 """Morning brief of buyer POs due for dispatch in the next 30 days."""
 
+import logging
 from datetime import datetime, timedelta
 from decimal import Decimal
 from html import escape
@@ -11,6 +12,8 @@ from django.db.models import Q
 
 from company.models import CompanyProfile
 from orders.models import BuyerPO
+
+logger = logging.getLogger(__name__)
 
 IST = ZoneInfo('Asia/Kolkata')
 HORIZON_DAYS = 30
@@ -68,62 +71,108 @@ class DispatchEmailError(Exception):
     """The brief could not be sent. The message is safe to show to the admin user."""
 
 
-def send_dispatch_digest(recipients, today=None):
+def send_dispatch_digest(recipients, today=None, kind='scheduled'):
     """Send the morning brief to the given addresses and return a short result."""
     cleaned = []
     for address in recipients or []:
         value = str(address or '').strip()
         if value and value not in cleaned:
             cleaned.append(value)
-    if not cleaned:
-        raise DispatchEmailError('Enter an email address.')
 
     today = today or digest_today()
-    orders = list(buyer_pos_due_for_dispatch(today))
-    company_name, from_email = sender_address()
-    if not from_email:
-        raise DispatchEmailError('Set the company email or AWS_SES_FROM_EMAIL before sending.')
-    access_key = (getattr(settings, 'AWS_SES_ACCESS_KEY_ID', '') or '').strip()
-    secret_key = (getattr(settings, 'AWS_SES_SECRET_ACCESS_KEY', '') or '').strip()
-    if not access_key or not secret_key:
-        raise DispatchEmailError('Amazon SES is not configured on this server.')
-
-    subject, html, text = render_dispatch_digest(orders, today, company_name)
-
-    import boto3
-    from botocore.exceptions import ClientError
-
-    client = boto3.client(
-        'ses',
-        region_name=settings.AWS_SES_REGION,
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret_key,
-    )
+    subject = ''
+    order_count = 0
+    from_email = ''
     try:
-        response = client.send_email(
-            Source=f'{company_name} <{from_email}>',
-            Destination={'ToAddresses': cleaned},
-            Message={
-                'Subject': {'Data': subject, 'Charset': 'UTF-8'},
-                'Body': {
-                    'Html': {'Data': html, 'Charset': 'UTF-8'},
-                    'Text': {'Data': text, 'Charset': 'UTF-8'},
-                },
-            },
-        )
-    except ClientError as exc:
-        error = exc.response.get('Error', {})
-        code = error.get('Code', 'Error')
-        message = error.get('Message', 'Amazon SES rejected the message.')
-        raise DispatchEmailError(f'{code}: {message}') from exc
+        if not cleaned:
+            raise DispatchEmailError('Enter an email address.')
 
-    return {
+        orders = list(buyer_pos_due_for_dispatch(today))
+        order_count = len(orders)
+        company_name, from_email = sender_address()
+        if not from_email:
+            raise DispatchEmailError('Set the company email or SES_FROM_EMAIL before sending.')
+        access_key = (getattr(settings, 'AWS_SES_ACCESS_KEY_ID', '') or '').strip()
+        secret_key = (getattr(settings, 'AWS_SES_SECRET_ACCESS_KEY', '') or '').strip()
+        if not access_key or not secret_key:
+            raise DispatchEmailError('Amazon SES is not configured on this server.')
+
+        subject, html, text = render_dispatch_digest(orders, today, company_name)
+
+        import boto3
+        from botocore.exceptions import ClientError
+
+        client = boto3.client(
+            'ses',
+            region_name=settings.AWS_SES_REGION,
+            aws_access_key_id=access_key,
+            aws_secret_access_key=secret_key,
+        )
+        try:
+            response = client.send_email(
+                Source=f'{company_name} <{from_email}>',
+                Destination={'ToAddresses': cleaned},
+                Message={
+                    'Subject': {'Data': subject, 'Charset': 'UTF-8'},
+                    'Body': {
+                        'Html': {'Data': html, 'Charset': 'UTF-8'},
+                        'Text': {'Data': text, 'Charset': 'UTF-8'},
+                    },
+                },
+            )
+        except ClientError as exc:
+            error = exc.response.get('Error', {})
+            code = error.get('Code', 'Error')
+            message = error.get('Message', 'Amazon SES rejected the message.')
+            raise DispatchEmailError(f'{code}: {message}') from exc
+    except DispatchEmailError as exc:
+        record_dispatch_email(
+            kind=kind,
+            status='failed',
+            recipients=cleaned,
+            subject=subject,
+            order_count=order_count,
+            from_email=from_email,
+            error=str(exc),
+        )
+        raise
+
+    result = {
         'subject': subject,
-        'order_count': len(orders),
+        'order_count': order_count,
         'recipients': cleaned,
         'from_email': from_email,
         'message_id': response.get('MessageId', ''),
     }
+    record_dispatch_email(
+        kind=kind,
+        status='sent',
+        recipients=cleaned,
+        subject=subject,
+        order_count=order_count,
+        from_email=from_email,
+        message_id=result['message_id'],
+    )
+    return result
+
+
+def record_dispatch_email(*, kind, status, recipients, subject='', order_count=0, from_email='', message_id='', error=''):
+    """Persist one send attempt. A logging failure must not hide the send result."""
+    from orders.models import DispatchEmailLog
+
+    try:
+        DispatchEmailLog.objects.create(
+            kind=kind or DispatchEmailLog.KIND_SCHEDULED,
+            status=status,
+            recipients=list(recipients or []),
+            subject=(subject or '')[:300],
+            order_count=order_count or 0,
+            from_email=(from_email or '')[:254],
+            message_id=(message_id or '')[:200],
+            error=error or '',
+        )
+    except Exception:
+        logger.exception('Could not record the dispatch email attempt')
 
 
 def sender_address():
