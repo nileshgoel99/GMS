@@ -171,3 +171,16 @@ if not DEBUG:
 
 _csrf = config('CSRF_TRUSTED_ORIGINS', default='')
 CSRF_TRUSTED_ORIGINS = [x.strip() for x in _csrf.split(',') if x.strip()]
+
+# Amazon SES. Real values live only in backend/.env on the server.
+AWS_SES_ACCESS_KEY_ID = config('AWS_SES_ACCESS_KEY_ID', default='')
+AWS_SES_SECRET_ACCESS_KEY = config('AWS_SES_SECRET_ACCESS_KEY', default='')
+AWS_SES_REGION = config('AWS_SES_REGION', default='ap-south-1').strip() or 'ap-south-1'
+AWS_SES_FROM_EMAIL = (
+    config('SES_FROM_EMAIL', default='').strip()
+    or config('AWS_SES_FROM_EMAIL', default='').strip()
+)
+AWS_SES_FROM_NAME = config('SES_FROM_NAME', default='').strip()
+# Comma-separated override. Blank sends the morning brief to every active admin.
+DISPATCH_DIGEST_TO = config('DISPATCH_DIGEST_TO', default='')
+SITE_URL = config('SITE_URL', default='https://www.weavecore.in').rstrip('/')

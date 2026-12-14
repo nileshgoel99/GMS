@@ -115,6 +115,7 @@ export const ordersAPI = {
   updatePlanningSheet: (id, data) => api.post(`/orders/pi/${id}/planning_sheet/`, data),
   getStatistics: () => api.get('/orders/pi/statistics/'),
   getDispatchPlanned: () => api.get('/orders/pi/dispatch-planned/'),
+  sendDispatchDigestTest: (email) => api.post('/orders/dispatch-digest/test/', { email }),
   updateDispatchExFactory: (id, buyerPoId, exFactoryDate) => api.post(`/orders/pi/${id}/ex-factory/`, {
     buyer_po_id: buyerPoId,
     ex_factory_date: exFactoryDate,

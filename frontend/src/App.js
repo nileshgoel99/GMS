@@ -40,6 +40,7 @@ import UsersPage from './pages/UsersPage';
 import ProfilePage from './pages/ProfilePage';
 import DocumentationRoute from './components/DocumentationRoute';
 import TicketsPage from './pages/TicketsPage';
+import TestEmailPage from './pages/TestEmailPage';
 
 import LandingPage from './pages/LandingPage';
 
@@ -99,6 +100,7 @@ const router = createBrowserRouter([
           </PrivateRoute>
         ),
       },
+      { path: 'test-email', element: <TestEmailPage /> },
       {
         path: 'tickets',
         element: (

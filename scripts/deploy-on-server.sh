@@ -70,5 +70,10 @@ else
 fi
 systemctl reload nginx
 
+if [[ -f "$DEPLOY_PATH/scripts/install-dispatch-digest-cron.sh" ]]; then
+  echo "==> dispatch digest cron (11:00 IST)..."
+  bash "$DEPLOY_PATH/scripts/install-dispatch-digest-cron.sh"
+fi
+
 echo ""
 echo "==> OK — deployment finished."

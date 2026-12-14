@@ -2,6 +2,7 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .views import ProformaInvoiceViewSet, TrimMasterViewSet, IndentViewSet, ItemIndentTemplateViewSet, BuyerPOViewSet, SalesEntryViewSet
 from .pricing_api import PricingSheetViewSet
+from .dispatch_email_views import DispatchDigestTestView
 
 router = DefaultRouter()
 router.register(r'pi', ProformaInvoiceViewSet, basename='proforma-invoice')
@@ -13,5 +14,6 @@ router.register(r'sales', SalesEntryViewSet, basename='sales-entry')
 router.register(r'pricing-sheets', PricingSheetViewSet, basename='pricing-sheet')
 
 urlpatterns = [
+    path('dispatch-digest/test/', DispatchDigestTestView.as_view(), name='dispatch-digest-test'),
     path('', include(router.urls)),
 ]

@@ -46,6 +46,7 @@ import {
   Storefront as StorefrontIcon,
   Warehouse as WarehouseIcon,
   ConfirmationNumber as ConfirmationNumberIcon,
+  Email as EmailIcon,
   BugReport as BugReportIcon,
   ContentCut as ContentCutIcon,
   PrecisionManufacturing as PrecisionManufacturingIcon,
@@ -139,6 +140,7 @@ const navGroups = [
     items: [
       { text: 'Company details', icon: <BusinessIcon />, path: '/company', module: 'company' },
       { text: 'Users & roles', icon: <ManageAccountsIcon />, path: '/users', module: 'users' },
+      { text: 'Test email', icon: <EmailIcon />, path: '/test-email', module: null, adminUsername: 'admin' },
     ],
   },
   {
@@ -176,6 +178,7 @@ const routeMeta = {
   '/documentation': { title: 'Documentation' },
   '/users': { title: 'Users & roles' },
   '/tickets': { title: 'Tickets' },
+  '/test-email': { title: 'Test email' },
 };
 
 const pathMatchesNav = (pathname, path) => {
@@ -232,6 +235,7 @@ const Layout = ({ children }) => {
       ...group,
       items: group.items.filter((item) => {
         if (item.adminOnly && !isAdminUser) return false;
+        if (item.adminUsername && (user?.username || '').toLowerCase() !== item.adminUsername) return false;
         return !item.module || hasModuleAccess(user, item.module);
       }),
     }))
