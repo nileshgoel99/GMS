@@ -48,7 +48,7 @@ const fmtNum   = (n) => (n == null ? '—' : Number(n).toLocaleString());
 const fmtMoney = (n, ccy = 'USD') =>
   n == null
     ? '—'
-    : `${ccy} ${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    : `${String(ccy || 'USD').trim().toUpperCase()} ${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 // ── Detail dialog (read-only) ─────────────────────────────────────────────────
 export function BuyerPoDetailDialog({ poId, onClose, onEdit, onGeneratePI, onCreateIndent }) {
@@ -269,13 +269,13 @@ export function BuyerPoDetailDialog({ poId, onClose, onEdit, onGeneratePI, onCre
                     <Box sx={{ flex: 1 }} />
                     {line.unit_price && (
                       <Typography sx={{ fontSize: '0.8rem', fontWeight: 700, color: slate[500] }}>
-                        ${parseFloat(line.unit_price).toFixed(2)}{line.uom ? `/${line.uom}` : '/pc'}
+                        {fmtMoney(line.unit_price, po.currency)}{line.uom ? `/${line.uom}` : '/pc'}
                         {line.discount ? ` · ${line.discount}% off` : ''}
                       </Typography>
                     )}
                     {line.line_amount && (
                       <Typography sx={{ fontWeight: 800, fontSize: '0.95rem', color: '#0f766e' }}>
-                        {fmtMoney(line.line_amount)}
+                        {fmtMoney(line.line_amount, po.currency)}
                       </Typography>
                     )}
                   </Box>
@@ -504,6 +504,10 @@ export default function BuyerPOs() {
 
   const totalPcs = useMemo(() => filteredRows.reduce((s, r) => s + (r.total_qty || 0), 0), [filteredRows]);
   const totalVal = useMemo(() => filteredRows.reduce((s, r) => s + (parseFloat(r.total_value) || 0), 0), [filteredRows]);
+  const totalCurrency = useMemo(() => {
+    const codes = [...new Set(filteredRows.map((r) => (r.currency || 'USD').toUpperCase()))];
+    return codes.length === 1 ? codes[0] : '';
+  }, [filteredRows]);
 
   // Shared cell wrapper — vertically centres content and respects column alignment
   const cell = (align = 'left', children) => (
@@ -848,7 +852,7 @@ export default function BuyerPOs() {
         <Box sx={{ flex: 1 }} />
         {filteredRows.length > 0 && (
           <Typography sx={{ fontSize: '0.8rem', color: slate[500], fontVariantNumeric: 'tabular-nums' }}>
-            {filteredRows.length} POs · {fmtNum(totalPcs)} pcs · {fmtMoney(totalVal)}
+            {filteredRows.length} POs · {fmtNum(totalPcs)} pcs · {totalCurrency ? fmtMoney(totalVal, totalCurrency) : Number(totalVal).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </Typography>
         )}
         <Button variant="contained" startIcon={<Add />} onClick={() => navigate('/buyer-pos/new')} size="small">

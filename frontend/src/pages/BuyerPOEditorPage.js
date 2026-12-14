@@ -171,8 +171,15 @@ const fmtNum = (n) =>
   n == null || n === ''
     ? '—'
     : Number(n).toLocaleString(undefined, { maximumFractionDigits: 3 });
+const BUYER_PO_CURRENCIES = ['USD', 'INR'];
+
+const poCurrency = (currency) => {
+  const code = String(currency || 'USD').trim().toUpperCase();
+  return BUYER_PO_CURRENCIES.includes(code) ? code : 'USD';
+};
+
 const fmtMoney = (n, ccy = 'USD') =>
-  n == null ? '—' : `${ccy} ${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  n == null ? '—' : `${poCurrency(ccy)} ${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** Map common garment colour names → hex for the preview swatch. */
 const COLOUR_SWATCH_MAP = {
@@ -436,7 +443,7 @@ const darkInputSx = {
 };
 
 // ── Single line item card ─────────────────────────────────────────────────────
-function PoLineCard({ line, idx, onChange, onRemove, canRemove, theme, itemCatalogue }) {
+function PoLineCard({ line, idx, onChange, onRemove, canRemove, theme, itemCatalogue, currency }) {
   const [showNotes, setShowNotes] = useState(false);
 
   const setSizeQty  = (si, val) =>
@@ -485,6 +492,8 @@ function PoLineCard({ line, idx, onChange, onRemove, canRemove, theme, itemCatal
       });
     }
   };
+
+  const ccy = poCurrency(currency);
 
   const cellInputProps = {
     style: { textAlign: 'center', fontWeight: 700, fontSize: '0.9rem', padding: '6px 4px' },
@@ -605,7 +614,7 @@ function PoLineCard({ line, idx, onChange, onRemove, canRemove, theme, itemCatal
             <Box sx={{ textAlign: 'right' }}>
               <Typography variant="caption" sx={{ color: slate[400], fontWeight: 700, textTransform: 'uppercase', display: 'block', lineHeight: 1 }}>Value</Typography>
               <Typography sx={{ fontWeight: 800, fontSize: '0.95rem', color: theme.palette.primary.dark, fontVariantNumeric: 'tabular-nums' }}>
-                {fmtMoney(amt)}
+                {fmtMoney(amt, ccy)}
               </Typography>
             </Box>
           )}
@@ -991,7 +1000,7 @@ function PoLineCard({ line, idx, onChange, onRemove, canRemove, theme, itemCatal
           </Box>
 
           {/* Unit Price */}
-          <Box sx={{ width: 120, borderRight: `1px solid ${alpha('#fff', 0.1)}`, pr: 2, mr: 2 }}>
+          <Box sx={{ width: 148, borderRight: `1px solid ${alpha('#fff', 0.1)}`, pr: 2, mr: 2 }}>
             <Typography sx={{ fontSize: '0.62rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: alpha('#fff', 0.45), mb: 0.3 }}>Unit Price</Typography>
             <TextField
               size="small"
@@ -999,7 +1008,7 @@ function PoLineCard({ line, idx, onChange, onRemove, canRemove, theme, itemCatal
               value={line.unit_price}
               onChange={(e) => onChange({ unit_price: e.target.value })}
               InputProps={{
-                startAdornment: <InputAdornment position="start"><Typography sx={{ color: alpha('#fff', 0.45), fontSize: '0.8rem', fontWeight: 700 }}>$</Typography></InputAdornment>,
+                startAdornment: <InputAdornment position="start"><Typography sx={{ color: alpha('#fff', 0.45), fontSize: '0.75rem', fontWeight: 700 }}>{ccy}</Typography></InputAdornment>,
               }}
               sx={darkInputSx}
             />
@@ -1025,7 +1034,7 @@ function PoLineCard({ line, idx, onChange, onRemove, canRemove, theme, itemCatal
           <Box sx={{ flex: 1, textAlign: 'right' }}>
             <Typography sx={{ fontSize: '0.62rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: alpha('#fff', 0.45), mb: 0.3 }}>Line Amount</Typography>
             <Typography sx={{ fontWeight: 900, fontSize: '1.3rem', fontVariantNumeric: 'tabular-nums', color: amt != null ? theme.palette.primary.light : alpha('#fff', 0.2) }}>
-              {amt != null ? fmtMoney(amt) : '—'}
+              {amt != null ? fmtMoney(amt, ccy) : '—'}
             </Typography>
           </Box>
         </Box>
@@ -1095,7 +1104,7 @@ function SummaryBar({
   const fabricCount = lines.filter(isFabricLine).length;
   const garmentCount = lines.length - fabricCount;
   const qtyUnit = fabricCount && !garmentCount ? 'mtrs' : (!fabricCount ? 'pcs' : 'qty');
-  const ccy = currency || 'USD';
+  const ccy = poCurrency(currency);
 
   return (
     <Box
@@ -1310,7 +1319,7 @@ export default function BuyerPOEditorPage() {
           ship_to_address: po.ship_to_address || '',
           add_ship_to:     Boolean(po.ship_to_customer),
           supplier_code:   po.supplier_code || '',
-          currency:        po.currency || 'USD',
+          currency:        poCurrency(po.currency),
           delivery_terms:  po.delivery_terms || '',
           payment_terms:   po.payment_terms || '',
           delivery_method: po.delivery_method || '',
@@ -1720,8 +1729,15 @@ export default function BuyerPOEditorPage() {
                 InputLabelProps={{ shrink: true }} sx={fieldSx} />
             </Grid>
             <Grid item xs={12} sm={4}>
-              <TextField size="small" fullWidth label="Currency"
-                value={formData.currency} onChange={(e) => setField('currency', e.target.value)} sx={fieldSx} />
+              <TextField size="small" fullWidth select label="Currency"
+                value={poCurrency(formData.currency)}
+                onChange={(e) => setField('currency', e.target.value)}
+                sx={fieldSx}
+              >
+                {BUYER_PO_CURRENCIES.map((code) => (
+                  <MenuItem key={code} value={code}>{code}</MenuItem>
+                ))}
+              </TextField>
             </Grid>
             <Grid item xs={12} sm={4}>
               <TextField size="small" fullWidth select label="Status"
@@ -1948,6 +1964,7 @@ export default function BuyerPOEditorPage() {
                 onChange={(patch) => updateLine(idx, patch)}
                 onRemove={() => removeLine(idx)}
                 canRemove={lines.length > 1}
+                currency={formData.currency}
               />
             ))}
           
