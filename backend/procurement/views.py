@@ -8,7 +8,9 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 from company.models import CompanyProfile
+from orders.dispatch_digest import DispatchEmailError
 from .models import PurchaseOrder, PurchaseOrderItem, POReceipt, PurchaseBill, PurchaseBillDocument
+from .po_email import send_supplier_po, supplier_email_address
 from .po_numbering import next_supplier_po_number
 from .bill_numbering import next_purchase_bill_ref
 from .payment_due import build_bills_payables_payload, month_bounds
@@ -96,6 +98,22 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
             'reminder_count': po.reminder_count,
             'last_reminder_at': po.last_reminder_at.isoformat(),
         })
+
+    @action(detail=True, methods=['post'], url_path='send-to-supplier')
+    def send_to_supplier(self, request, pk=None):
+        """Email the purchase-order PDF. Saves a newly entered supplier address."""
+        po = self.get_object()
+        typed = str(request.data.get('email') or '').strip()
+        if not typed and not supplier_email_address(po):
+            return Response(
+                {'detail': 'Add the supplier email address before sending this purchase order.', 'code': 'email_required'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            result = send_supplier_po(po, typed or None)
+        except DispatchEmailError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(result)
 
     @action(detail=False, methods=['get'], url_path='next-po-number')
     def next_po_number(self, request):

@@ -218,6 +218,7 @@ export const procurementAPI = {
   getPayablesDueSummary: () => api.get('/procurement/po/payment-due-summary/'),
   getNextPoNumber: () => api.get('/procurement/po/next-po-number/'),
   sendDeliveryReminder: (id) => api.post(`/procurement/po/${id}/send-reminder/`),
+  sendToSupplier: (id, data) => api.post(`/procurement/po/${id}/send-to-supplier/`, data || {}),
   
   getReceipts: (params) => api.get('/procurement/receipts/', { params }),
   createReceipt: (data) => api.post('/procurement/receipts/', data),

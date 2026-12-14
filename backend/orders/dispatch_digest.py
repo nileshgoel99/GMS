@@ -53,18 +53,27 @@ def buyer_pos_due_for_dispatch(today=None):
     )
 
 
-def admin_recipients():
-    override = (getattr(settings, 'DISPATCH_DIGEST_TO', '') or '').strip()
-    if override:
-        return [part.strip() for part in override.split(',') if part.strip()]
+def _subscribed_recipients(flag):
     users = (
         get_user_model().objects
-        .filter(is_active=True)
-        .filter(Q(is_superuser=True) | Q(profile__role__is_admin=True))
+        .filter(is_active=True, **{f'profile__{flag}': True})
         .exclude(email='')
         .distinct()
     )
     return sorted({user.email.strip() for user in users if user.email and user.email.strip()})
+
+
+def admin_recipients():
+    """People subscribed to the buyer-order dispatch brief."""
+    override = (getattr(settings, 'DISPATCH_DIGEST_TO', '') or '').strip()
+    if override:
+        return [part.strip() for part in override.split(',') if part.strip()]
+    return _subscribed_recipients('subscribe_dispatch_brief')
+
+
+def supplier_delivery_recipients():
+    """People subscribed to the supplier delivery brief."""
+    return _subscribed_recipients('subscribe_supplier_deliveries')
 
 
 class DispatchEmailError(Exception):

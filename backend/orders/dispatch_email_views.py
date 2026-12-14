@@ -13,6 +13,7 @@ from .models import DispatchEmailLog
 KIND_LABELS = {
     DispatchEmailLog.KIND_SCHEDULED: 'Morning brief',
     DispatchEmailLog.KIND_TEST: 'Test',
+    DispatchEmailLog.KIND_SUPPLIER_DELIVERY: 'Supplier deliveries',
 }
 
 

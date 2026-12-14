@@ -722,6 +722,7 @@ class DispatchEmailLog(models.Model):
 
     KIND_SCHEDULED = 'scheduled'
     KIND_TEST = 'test'
+    KIND_SUPPLIER_DELIVERY = 'supplier_delivery'
     STATUS_SENT = 'sent'
     STATUS_FAILED = 'failed'
 

@@ -61,7 +61,7 @@ export const SUPPLIER_PO_PRINT_STYLE = supplierPoPrintCss();
 
 const pageStyle = {
   fontFamily: FONT.body,
-  fontSize: '8.5pt',
+  fontSize: '9.5pt',
   lineHeight: 1.45,
   color: BRAND.black,
   width: '100%',
@@ -87,6 +87,42 @@ const fmtMoney = (n) => {
   if (Number.isNaN(num)) return '—';
   return num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
+
+const BELOW_TWENTY = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+function twoDigits(n) {
+  if (n < 20) return BELOW_TWENTY[n];
+  const ten = Math.floor(n / 10);
+  const rest = n % 10;
+  return rest ? `${TENS[ten]} ${BELOW_TWENTY[rest]}` : TENS[ten];
+}
+
+function threeDigits(n) {
+  const hundreds = Math.floor(n / 100);
+  const rest = n % 100;
+  if (hundreds && rest) return `${BELOW_TWENTY[hundreds]} Hundred ${twoDigits(rest)}`;
+  if (hundreds) return `${BELOW_TWENTY[hundreds]} Hundred`;
+  return twoDigits(rest);
+}
+
+function rupeesInWords(amount) {
+  let n = Math.round(Number(amount) || 0);
+  if (n < 0) n = Math.abs(n);
+  if (!n) return 'Rupees Zero Only';
+  const crore = Math.floor(n / 10000000);
+  n %= 10000000;
+  const lakh = Math.floor(n / 100000);
+  n %= 100000;
+  const thousand = Math.floor(n / 1000);
+  const rest = n % 1000;
+  const parts = [];
+  if (crore) parts.push(`${threeDigits(crore)} Crore`);
+  if (lakh) parts.push(`${twoDigits(lakh)} Lakh`);
+  if (thousand) parts.push(`${twoDigits(thousand)} Thousand`);
+  if (rest) parts.push(threeDigits(rest));
+  return `Rupees ${parts.join(' ')} Only`;
+}
 
 const lineTotal = (row) => {
   const q = parseFloat(row.quantity_ordered);
@@ -131,9 +167,9 @@ function PrintSection({ children, last = false, allowBreak = false }) {
 
 const thStyle = (align = 'left') => ({
   border: `1px solid ${BRAND.navyDark}`,
-  padding: '5px 7px',
+  padding: '6px 8px',
   fontWeight: 600,
-  fontSize: '7pt',
+  fontSize: '8pt',
   fontFamily: FONT.body,
   textAlign: align,
   letterSpacing: '0.06em',
@@ -144,8 +180,8 @@ const thStyle = (align = 'left') => ({
 
 const tdStyle = (align = 'left', alt = false) => ({
   border: `1px solid ${BRAND.border}`,
-  padding: '5px 7px',
-  fontSize: '7.5pt',
+  padding: '6px 8px',
+  fontSize: '8.5pt',
   fontFamily: FONT.body,
   textAlign: align,
   verticalAlign: 'top',
@@ -222,6 +258,7 @@ const getItemParts = (row, trimsMap) => {
 
 function PoHeader({ po, company, companyName, addrLine, contactLine }) {
   return (
+    <>
     <div style={{
       display: 'grid',
       gridTemplateColumns: company?.logo_url ? '48px 1fr auto' : '1fr auto',
@@ -242,7 +279,7 @@ function PoHeader({ po, company, companyName, addrLine, contactLine }) {
         />
       )}
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontFamily: FONT.display, fontWeight: 700, fontSize: '11pt', lineHeight: 1.2, color: BRAND.white }}>
+        <div style={{ fontFamily: FONT.display, fontWeight: 700, fontSize: '13pt', lineHeight: 1.2, color: BRAND.white }}>
           {companyName}
         </div>
         {company?.tagline && (
@@ -259,11 +296,22 @@ function PoHeader({ po, company, companyName, addrLine, contactLine }) {
         <div style={{ fontSize: '7pt', fontWeight: 600, letterSpacing: '0.16em', color: BRAND.white, fontFamily: FONT.body, opacity: 0.92 }}>
           PURCHASE ORDER
         </div>
-        <div style={{ fontFamily: FONT.body, fontWeight: 700, fontSize: '10pt', marginTop: 3, color: BRAND.white, ...tabular }}>
+        <div style={{ fontFamily: FONT.body, fontWeight: 700, fontSize: '11pt', marginTop: 3, color: BRAND.white, ...tabular }}>
           {po.po_number}
         </div>
       </div>
     </div>
+    <div style={{
+      marginTop: 8,
+      fontSize: '9pt',
+      color: BRAND.navy,
+      fontFamily: FONT.display,
+      fontStyle: 'italic',
+    }}
+    >
+      Please supply the goods described below and confirm acceptance of this order.
+    </div>
+    </>
   );
 }
 
@@ -308,8 +356,13 @@ function PoParties({ po }) {
         <strong style={{ fontSize: '7.5pt', fontFamily: FONT.body, color: BRAND.black }}>{po.vendor_name || '—'}</strong>
         {po.vendor_address && <div style={{ whiteSpace: 'pre-line', marginTop: 3, color: BRAND.textMuted, fontSize: '7pt' }}>{po.vendor_address}</div>}
         {[po.attention && `Attn: ${po.attention}`, po.vendor_phone, po.vendor_email].filter(Boolean).map((t) => (
-          <div key={t} style={{ color: BRAND.textMuted, marginTop: 2, fontSize: '7pt' }}>{t}</div>
+          <div key={t} style={{ color: BRAND.textMuted, marginTop: 2, fontSize: '8pt' }}>{t}</div>
         ))}
+        {po.supplier_gst ? (
+          <div style={{ color: BRAND.textMuted, marginTop: 2, fontSize: '8pt' }}>
+            {(po.supplier_tax_id_type || 'GSTIN')} {po.supplier_gst}
+          </div>
+        ) : null}
       </PartyCell>
       <PartyCell title="Bill To">
         <div style={{ whiteSpace: 'pre-line', color: BRAND.textMuted, fontSize: '7pt' }}>{po.bill_to || '—'}</div>
@@ -467,9 +520,19 @@ function PoFooter({ po, totals, companyName, company }) {
             }}
             >
               <span>Grand Total</span>
-              <span style={{ ...tabular }}>₹ {fmtMoney(totals.total)}</span>
-            </div>
+            <span style={{ ...tabular }}>₹ {fmtMoney(totals.total)}</span>
           </div>
+        </div>
+        </div>
+        <div style={{
+          marginTop: 8,
+          fontSize: '8.5pt',
+          fontFamily: FONT.display,
+          fontStyle: 'italic',
+          color: BRAND.navy,
+        }}
+        >
+          {rupeesInWords(totals.total)}
         </div>
       </PrintSection>
 
@@ -489,14 +552,14 @@ function PoFooter({ po, totals, companyName, company }) {
             background: BRAND.white,
           }}
           >
-            <div style={{ fontSize: '8pt', fontWeight: 700, color: BRAND.navy, fontFamily: FONT.display, marginBottom: 6 }}>
+            <div style={{ fontSize: '9pt', fontWeight: 700, color: BRAND.navy, fontFamily: FONT.display, marginBottom: 6 }}>
               For {companyName}
             </div>
-            <div style={{ fontSize: '7.5pt', marginBottom: 10, fontFamily: FONT.body, color: BRAND.black }}>
-              Placed by: {po.order_placed_by || '—'}
+            <div style={{ fontSize: '8pt', marginBottom: 10, fontFamily: FONT.body, color: BRAND.black }}>
+              {po.order_placed_by || ''}
             </div>
-            <div style={{ fontSize: '7.5pt', marginTop: 72, fontFamily: FONT.body, color: BRAND.black }}>
-              Sign: _________________ &nbsp; Name: _________________ &nbsp; Date: _________
+            <div style={{ fontSize: '8pt', marginTop: 56, fontFamily: FONT.body, color: BRAND.black }}>
+              Authorised signatory
             </div>
           </div>
           <div style={{
@@ -507,14 +570,16 @@ function PoFooter({ po, totals, companyName, company }) {
             background: BRAND.white,
           }}
           >
-            <div style={{ fontSize: '8pt', fontWeight: 700, color: BRAND.navy, fontFamily: FONT.display, marginBottom: 6 }}>
-              Supplier Acknowledgement
+            <div style={{ fontSize: '9pt', fontWeight: 700, color: BRAND.navy, fontFamily: FONT.display, marginBottom: 6 }}>
+              Accepted for the supplier
             </div>
-            <div style={{ fontSize: '7.5pt', color: BRAND.textMuted, marginBottom: 10, fontFamily: FONT.body }}>
+            <div style={{ fontSize: '8pt', color: BRAND.textMuted, marginBottom: 10, fontFamily: FONT.body }}>
               Confirm acceptance of this order
             </div>
-            <div style={{ fontSize: '7.5pt', marginTop: 72, fontFamily: FONT.body, color: BRAND.black }}>
-              Sign: _________________ &nbsp; Name: {po.supplier_ack_name || '_________________'} &nbsp; Date: {formatDateDisplay(po.supplier_ack_date) === '—' ? '_________' : formatDateDisplay(po.supplier_ack_date)}
+            <div style={{ fontSize: '8pt', marginTop: 56, fontFamily: FONT.body, color: BRAND.black }}>
+              Authorised signatory
+              {po.supplier_ack_name ? ` · ${po.supplier_ack_name}` : ''}
+              {formatDateDisplay(po.supplier_ack_date) !== '—' ? ` · ${formatDateDisplay(po.supplier_ack_date)}` : ''}
             </div>
           </div>
         </div>
@@ -570,10 +635,10 @@ function CompanyWatermark({ company, companyName }) {
           top: '48%',
           left: '50%',
           transform: 'translate(-50%, -50%) rotate(-35deg)',
-          fontSize: '30pt',
+          fontSize: '22pt',
           fontWeight: 700,
           fontFamily: FONT.display,
-          color: 'rgba(30, 58, 95, 0.07)',
+          color: 'rgba(30, 58, 95, 0.045)',
           letterSpacing: '0.14em',
           whiteSpace: 'nowrap',
         }}

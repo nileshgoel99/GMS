@@ -81,16 +81,29 @@ class RoleWriteSerializer(serializers.ModelSerializer):
         return super().update(instance, validated_data)
 
 
+def _email_required_for_subscriptions(email, dispatch, supplier):
+    if (dispatch or supplier) and not (email or '').strip():
+        raise serializers.ValidationError({
+            'email': 'Add an email address to subscribe to a morning email.',
+        })
+
+
 class UserListSerializer(serializers.ModelSerializer):
     role_id = serializers.IntegerField(source='profile.role_id', read_only=True)
     role = serializers.CharField(source='profile.role.code', read_only=True)
     role_label = serializers.CharField(source='profile.role.name', read_only=True)
+    subscribe_dispatch_brief = serializers.BooleanField(source='profile.subscribe_dispatch_brief', read_only=True)
+    subscribe_supplier_deliveries = serializers.BooleanField(
+        source='profile.subscribe_supplier_deliveries', read_only=True,
+    )
 
     class Meta:
         model = User
         fields = [
             'id', 'username', 'email', 'first_name', 'last_name', 'is_active',
-            'role_id', 'role', 'role_label', 'last_login', 'date_joined',
+            'role_id', 'role', 'role_label',
+            'subscribe_dispatch_brief', 'subscribe_supplier_deliveries',
+            'last_login', 'date_joined',
         ]
         read_only_fields = fields
 
@@ -103,6 +116,8 @@ class UserCreateSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True, min_length=8)
     role_id = serializers.IntegerField()
     is_active = serializers.BooleanField(default=True)
+    subscribe_dispatch_brief = serializers.BooleanField(required=False, default=False)
+    subscribe_supplier_deliveries = serializers.BooleanField(required=False, default=False)
 
     def validate_username(self, value):
         username = (value or '').strip()
@@ -121,17 +136,31 @@ class UserCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError('Invalid role.')
         return value
 
+    def validate(self, attrs):
+        _email_required_for_subscriptions(
+            attrs.get('email'),
+            attrs.get('subscribe_dispatch_brief'),
+            attrs.get('subscribe_supplier_deliveries'),
+        )
+        return attrs
+
     def create(self, validated_data):
         role_id = validated_data.pop('role_id')
         is_active = validated_data.pop('is_active', True)
         password = validated_data.pop('password')
+        dispatch = validated_data.pop('subscribe_dispatch_brief', False)
+        supplier = validated_data.pop('subscribe_supplier_deliveries', False)
         # Store usernames lowercase so login/display stay consistent
         validated_data['username'] = validated_data['username'].lower()
         user = User(**validated_data, is_active=is_active)
         user.set_password(password)
         user.save()
         user.profile.role_id = role_id
-        user.profile.save(update_fields=['role_id', 'updated_at'])
+        user.profile.subscribe_dispatch_brief = dispatch
+        user.profile.subscribe_supplier_deliveries = supplier
+        user.profile.save(update_fields=[
+            'role_id', 'subscribe_dispatch_brief', 'subscribe_supplier_deliveries', 'updated_at',
+        ])
         return user
 
 
@@ -142,6 +171,8 @@ class UserUpdateSerializer(serializers.Serializer):
     role_id = serializers.IntegerField(required=False)
     is_active = serializers.BooleanField(required=False)
     password = serializers.CharField(write_only=True, required=False, min_length=8)
+    subscribe_dispatch_brief = serializers.BooleanField(required=False)
+    subscribe_supplier_deliveries = serializers.BooleanField(required=False)
 
     def validate_password(self, value):
         if value:
@@ -156,6 +187,8 @@ class UserUpdateSerializer(serializers.Serializer):
     def update(self, instance, validated_data):
         password = validated_data.pop('password', None)
         role_id = validated_data.pop('role_id', None)
+        dispatch = validated_data.pop('subscribe_dispatch_brief', None)
+        supplier = validated_data.pop('subscribe_supplier_deliveries', None)
 
         for attr, val in validated_data.items():
             setattr(instance, attr, val)
@@ -163,12 +196,23 @@ class UserUpdateSerializer(serializers.Serializer):
         if password:
             instance.set_password(password)
 
-        instance.save()
-
+        profile = instance.profile
         if role_id is not None:
-            instance.profile.role_id = role_id
-            instance.profile.save(update_fields=['role_id', 'updated_at'])
+            profile.role_id = role_id
+        if dispatch is not None:
+            profile.subscribe_dispatch_brief = dispatch
+        if supplier is not None:
+            profile.subscribe_supplier_deliveries = supplier
+        _email_required_for_subscriptions(
+            instance.email,
+            profile.subscribe_dispatch_brief,
+            profile.subscribe_supplier_deliveries,
+        )
 
+        instance.save()
+        profile.save(update_fields=[
+            'role_id', 'subscribe_dispatch_brief', 'subscribe_supplier_deliveries', 'updated_at',
+        ])
         return instance
 
 

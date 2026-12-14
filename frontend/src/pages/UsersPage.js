@@ -47,6 +47,8 @@ const emptyUserForm = (roleId = '') => ({
   password: '',
   role_id: roleId,
   is_active: true,
+  subscribe_dispatch_brief: false,
+  subscribe_supplier_deliveries: false,
 });
 
 const emptyRoleForm = () => ({
@@ -166,6 +168,8 @@ export default function UsersPage() {
       password: '',
       role_id: row.role_id || defaultRoleId,
       is_active: row.is_active,
+      subscribe_dispatch_brief: Boolean(row.subscribe_dispatch_brief),
+      subscribe_supplier_deliveries: Boolean(row.subscribe_supplier_deliveries),
     };
     setUserForm(next);
     userBaselineRef.current = JSON.stringify(next);
@@ -176,6 +180,10 @@ export default function UsersPage() {
     if (!editingUser && !userForm.username.trim()) { alert('Username is required.'); return; }
     if (!editingUser && !userForm.password) { alert('Password is required for new users.'); return; }
     if (!userForm.role_id) { alert('Select a role.'); return; }
+    if ((userForm.subscribe_dispatch_brief || userForm.subscribe_supplier_deliveries) && !userForm.email.trim()) {
+      alert('Add an email address to subscribe to a morning email.');
+      return;
+    }
     setSaving(true);
     try {
       if (editingUser) {
@@ -185,6 +193,8 @@ export default function UsersPage() {
           last_name: userForm.last_name,
           role_id: userForm.role_id,
           is_active: userForm.is_active,
+          subscribe_dispatch_brief: userForm.subscribe_dispatch_brief,
+          subscribe_supplier_deliveries: userForm.subscribe_supplier_deliveries,
         };
         if (userForm.password) payload.password = userForm.password;
         await accountsAPI.updateUser(editingUser.id, payload);
@@ -311,6 +321,31 @@ export default function UsersPage() {
       renderCell: ({ value }) => (
         <Chip label={value} size="small" sx={{ fontWeight: 700, fontSize: '0.72rem' }} />
       ),
+    },
+    {
+      field: 'morning_emails',
+      headerName: 'Morning emails',
+      flex: 1,
+      minWidth: 180,
+      sortable: false,
+      valueGetter: (_value, row) => [
+        row.subscribe_dispatch_brief ? 'Dispatch 30 days' : '',
+        row.subscribe_supplier_deliveries ? 'PO this week' : '',
+      ].filter(Boolean).join(', '),
+      renderCell: ({ row }) => {
+        const labels = [
+          row.subscribe_dispatch_brief ? 'Dispatch 30 days' : '',
+          row.subscribe_supplier_deliveries ? 'PO this week' : '',
+        ].filter(Boolean);
+        if (!labels.length) return '—';
+        return (
+          <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', alignItems: 'center', height: '100%' }}>
+            {labels.map((label) => (
+              <Chip key={label} label={label} size="small" variant="outlined" sx={{ fontSize: '0.68rem', height: 22 }} />
+            ))}
+          </Box>
+        );
+      },
     },
     {
       field: 'is_active',
@@ -473,6 +508,34 @@ export default function UsersPage() {
             control={<Switch checked={userForm.is_active} onChange={(e) => setUserForm((f) => ({ ...f, is_active: e.target.checked }))} />}
             label="Active"
           />
+          <Box>
+            <Typography sx={{ fontSize: '0.8rem', fontWeight: 700, mb: 0.5 }}>Morning emails</Typography>
+            <Typography sx={{ fontSize: '0.75rem', color: 'text.secondary', mb: 0.5, lineHeight: 1.45 }}>
+              Sent at 11:00 IST only to people who subscribe. An email address is required.
+            </Typography>
+            <FormGroup>
+              <FormControlLabel
+                control={(
+                  <Checkbox
+                    size="small"
+                    checked={userForm.subscribe_dispatch_brief}
+                    onChange={(e) => setUserForm((f) => ({ ...f, subscribe_dispatch_brief: e.target.checked }))}
+                  />
+                )}
+                label="Dispatch planned in the next 30 days"
+              />
+              <FormControlLabel
+                control={(
+                  <Checkbox
+                    size="small"
+                    checked={userForm.subscribe_supplier_deliveries}
+                    onChange={(e) => setUserForm((f) => ({ ...f, subscribe_supplier_deliveries: e.target.checked }))}
+                  />
+                )}
+                label="Supplier POs due this week and overdue"
+              />
+            </FormGroup>
+          </Box>
         </Box>
       </DialogShell>
 

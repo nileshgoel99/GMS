@@ -23,6 +23,14 @@ class Role(models.Model):
 class UserProfile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')
     role = models.ForeignKey(Role, on_delete=models.PROTECT, related_name='users')
+    subscribe_dispatch_brief = models.BooleanField(
+        default=False,
+        help_text='Morning email of buyer orders due for dispatch in the next 30 days',
+    )
+    subscribe_supplier_deliveries = models.BooleanField(
+        default=False,
+        help_text='Morning email of supplier POs due this week and still open past the delivery date',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

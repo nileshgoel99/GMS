@@ -1,14 +1,14 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  Box, Button, Typography, TextField, MenuItem, Grid, Paper,
+  Alert, Box, Button, Typography, TextField, MenuItem, Grid, Paper,
   IconButton, Autocomplete, CircularProgress, Table, TableHead,
   TableBody, TableRow, TableCell, Divider, FormControlLabel, Radio, RadioGroup,
   InputAdornment, Tooltip, Chip, ToggleButton, ToggleButtonGroup, Popover,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import {
-  ArrowBack, Save, Print, Add, Delete, LocalShipping, Sync,
+  ArrowBack, Save, Print, Email, Add, Delete, LocalShipping, Sync,
   Storefront, ReceiptLong, PinDrop, LibraryAdd, Checkroom, Category,
 } from '@mui/icons-material';
 import { ordersAPI, procurementAPI, suppliersAPI, companyAPI } from '../services/api';
@@ -23,13 +23,15 @@ import {
   TRIM_UNIT_OPTIONS,
 } from '../components/trims/trimConstants';
 import SupplierPOPrintDocument, { supplierPoPrintCss } from '../components/procurement/SupplierPOPrintDocument';
+import SendSupplierPoDialog from '../components/procurement/SendSupplierPoDialog';
 import { bindPrintRootLift } from '../utils/documentPrint';
 import AddTrimModal from '../components/trims/AddTrimModal';
 import AddSupplierModal from '../components/suppliers/AddSupplierModal';
 import { useUnsavedDraft, useMarkSavedWhenReady } from '../hooks/useUnsavedChanges';
 
-const DEFAULT_COMMENTS = `This purchase order is subject to seller's acceptance of the attached terms and conditions.
-Please sign below and return acknowledgement of this purchase order. Please notify us immediately if you are unable to supply.`;
+const DEFAULT_COMMENTS = `Please confirm acceptance of this purchase order and advise the delivery schedule.
+Notify us immediately if you are unable to supply any item, or if the price or specification differs from this order.
+Goods are subject to inspection on receipt.`;
 
 const asList = (d) => (Array.isArray(d) ? d : d?.results ?? []);
 
@@ -986,6 +988,7 @@ const calcPreview = (form) => {
 
 export default function SupplierPOEditorPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { id } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const isNew = id === 'new';
@@ -1005,6 +1008,8 @@ export default function SupplierPOEditorPage() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [emailNotice, setEmailNotice] = useState('');
   const [form, setForm] = useState(emptyForm());
   const [suppliers, setSuppliers] = useState([]);
   const [trims, setTrims] = useState([]);
@@ -1906,13 +1911,15 @@ export default function SupplierPOEditorPage() {
           indent_fabric_line: effectiveFabricMode ? (row.indent_fabric_line || null) : null,
         })),
       };
-      if (isNew) {
-        await procurementAPI.create(payload);
-      } else {
-        await procurementAPI.update(id, payload);
-      }
+      const saved = isNew
+        ? await procurementAPI.create(payload)
+        : await procurementAPI.update(id, payload);
       markSaved(form);
-      navigate('/procurement');
+      if (isNew) {
+        navigate(`/procurement/${saved.data.id}`, { state: { promptEmail: true } });
+      } else {
+        navigate('/procurement');
+      }
     } catch (e) {
       alert('Save failed: ' + (e.response?.data ? JSON.stringify(e.response.data) : e.message));
     } finally {
@@ -1932,8 +1939,23 @@ export default function SupplierPOEditorPage() {
   const supplierText = useMemo(() => supplierBlock(form), [form]);
   const printPo = useMemo(() => {
     const piNumber = form.pi_number || piList.find((p) => p.id === form.pi)?.pi_number || '';
-    return { ...form, pi_number: piNumber, items: form.items };
-  }, [form, piList]);
+    return {
+      ...form,
+      pi_number: piNumber,
+      items: form.items,
+      supplier_gst: selectedSupplier?.gst || '',
+      supplier_tax_id_type: selectedSupplier?.tax_id_type || '',
+    };
+  }, [form, piList, selectedSupplier]);
+
+  useEffect(() => {
+    if (loading || isNew || !location.state?.promptEmail) return undefined;
+    setEmailOpen(true);
+    navigate(location.pathname, { replace: true, state: {} });
+    return undefined;
+  }, [loading, isNew, location.state, location.pathname, navigate]);
+
+  const supplierEmail = (form.vendor_email || selectedSupplier?.email || '').trim();
 
   const sxInput = { '& .MuiInputBase-root': { borderRadius: 1.5 } };
 
@@ -1984,12 +2006,20 @@ export default function SupplierPOEditorPage() {
           <Button startIcon={<Print />} variant="outlined" size="small" onClick={() => window.print()}
             sx={{ fontWeight: 700, textTransform: 'none' }}>Print</Button>
         )}
+        {!isNew && (
+          <Button startIcon={<Email />} variant="outlined" size="small" onClick={() => setEmailOpen(true)}
+            sx={{ fontWeight: 700, textTransform: 'none' }}>Email supplier</Button>
+        )}
         <Button variant="contained" size="small" startIcon={saving ? <CircularProgress size={14} color="inherit" /> : <Save />}
           disabled={saving} onClick={handleSave}
           sx={{ fontWeight: 800, textTransform: 'none', px: 3 }}>
           {saving ? 'Saving…' : 'Place Order'}
         </Button>
       </Box>
+
+      {emailNotice ? (
+        <Alert severity="success" sx={{ mb: 2 }} onClose={() => setEmailNotice('')}>{emailNotice}</Alert>
+      ) : null}
 
       {/* Order details */}
       <Paper elevation={0} sx={sectionPaperSxByIndex(0)}>
@@ -2770,6 +2800,10 @@ export default function SupplierPOEditorPage() {
           <Button startIcon={<Print />} variant="outlined" size="small" onClick={() => window.print()}
             sx={{ fontWeight: 700, textTransform: 'none', borderRadius: 1.5 }}>Print</Button>
         )}
+        {!isNew && (
+          <Button startIcon={<Email />} variant="outlined" size="small" onClick={() => setEmailOpen(true)}
+            sx={{ fontWeight: 700, textTransform: 'none', borderRadius: 1.5 }}>Email supplier</Button>
+        )}
         <Button variant="contained" size="small" startIcon={saving ? <CircularProgress size={14} color="inherit" /> : <Save />}
           disabled={saving} onClick={handleSave}
           sx={{ fontWeight: 800, textTransform: 'none', borderRadius: 1.5, px: 3 }}>
@@ -2790,6 +2824,26 @@ export default function SupplierPOEditorPage() {
         initialUnit={isFabricMode ? 'MTRS' : 'PCS'}
         onClose={() => { setTrimModalOpen(false); setTrimModalTargetRow(null); setTrimModalInitialName(''); }}
         onSaved={handleTrimCreated}
+      />
+
+      <SendSupplierPoDialog
+        open={emailOpen}
+        poId={id}
+        poNumber={form.po_number}
+        supplierName={form.vendor_name}
+        initialEmail={supplierEmail}
+        onClose={() => setEmailOpen(false)}
+        onSent={(result) => {
+          const sentTo = result?.email || supplierEmail;
+          setForm((current) => ({ ...current, vendor_email: sentTo }));
+          if (form.supplier) {
+            setSuppliers((rows) => rows.map((row) => (
+              row.id === form.supplier ? { ...row, email: sentTo } : row
+            )));
+          }
+          setEmailOpen(false);
+          setEmailNotice(`Purchase order ${form.po_number} was sent to ${sentTo}.`);
+        }}
       />
 
       <Box id="supplier-po-print-root">
