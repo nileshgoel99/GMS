@@ -121,6 +121,22 @@ export function normalizeSizeBreakdownEntries(breakdown) {
   return sortSizeBreakdownEntries(rows);
 }
 
+/**
+ * One indent size column. The product code keeps BK-30-R and BK-30-T apart
+ * even when both rows use garment size 30.
+ */
+export function sizeBreakdownColumn(entry) {
+  const size = normalizeGarmentSize(entry?.size);
+  const productCode = String(entry?.product_code ?? '').trim();
+  if (!size && !productCode) return null;
+  return {
+    key: productCode ? `${size}\0${productCode.toUpperCase()}` : size,
+    label: productCode || size,
+    size,
+    productCode,
+  };
+}
+
 /** PI description line: product code with its size, when a code is set. */
 export function formatPiSizeBreakdown(rows) {
   return (rows || [])
