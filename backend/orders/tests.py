@@ -1,3 +1,4 @@
+import json
 from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import patch
@@ -10,6 +11,7 @@ from rest_framework.test import APIClient
 from botocore.exceptions import ClientError
 
 from orders.dispatch_digest import buyer_pos_due_for_dispatch, render_dispatch_digest
+from orders.monthly_receipts import clear_usd_inr_cache, monthly_order_receipts, usd_inr_rate
 from orders.models import BuyerPO, BuyerPOLine, DispatchEmailLog, ProformaInvoice
 
 
@@ -162,3 +164,83 @@ class DispatchDigestTestEmailApiTests(TestCase):
             format='json',
         )
         self.assertEqual(response.status_code, 403)
+
+
+class MonthlyOrderReceiptTests(TestCase):
+    def _po(self, number, po_date, value, currency='USD', status='RECEIVED'):
+        return BuyerPO.objects.create(
+            po_number=number,
+            po_date=po_date,
+            buyer_name='COFRA',
+            currency=currency,
+            total_value=Decimal(value),
+            status=status,
+        )
+
+    def test_sums_each_month_and_converts_inr_at_the_current_rate(self):
+        today = date(2026, 12, 14)
+        self._po('OLD', date(2025, 12, 31), '999')
+        self._po('JAN', date(2026, 1, 15), '100')
+        self._po('JUN-A', date(2026, 6, 1), '50.50')
+        self._po('JUN-B', date(2026, 6, 20), '10')
+        self._po('DEC-INR', date(2026, 12, 14), '500', currency='INR')
+        self._po('CANCELLED', date(2026, 12, 1), '999', status='CANCELLED')
+        rate = {'date': '2026-12-14', 'base': 'USD', 'quote': 'INR', 'rate': '92.29'}
+
+        payload = monthly_order_receipts(today, rate=rate)
+        self.assertEqual(payload['currency'], 'USD')
+        self.assertEqual(payload['rate']['rate'], '92.29')
+        self.assertEqual(len(payload['months']), 12)
+        self.assertEqual(payload['months'][0]['key'], '2026-01')
+        self.assertEqual(payload['months'][-1]['key'], '2026-12')
+        january = payload['months'][0]
+        june = payload['months'][5]
+        december = payload['months'][-1]
+        self.assertEqual(january['value'], '100.00')
+        self.assertEqual(january['count'], 1)
+        self.assertEqual(june['value'], '60.50')
+        self.assertEqual(june['count'], 2)
+        self.assertEqual(december['inr'], '500.00')
+        self.assertEqual(december['inr_usd'], '5.42')
+        self.assertEqual(december['value'], '5.42')
+        self.assertEqual(december['count'], 1)
+
+    def test_reads_the_frankfurter_usd_inr_rate(self):
+        clear_usd_inr_cache()
+        body = json.dumps({'date': '2026-12-14', 'base': 'USD', 'quote': 'INR', 'rate': 92.29}).encode()
+
+        class Response:
+            def read(self):
+                return body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with patch('orders.monthly_receipts.urlopen', return_value=Response()):
+            rate = usd_inr_rate()
+        self.assertEqual(rate['rate'], '92.29')
+        self.assertEqual(rate['date'], '2026-12-14')
+        self.assertEqual(rate['base'], 'USD')
+        self.assertEqual(rate['quote'], 'INR')
+        clear_usd_inr_cache()
+
+    @patch('orders.monthly_receipts.usd_inr_rate', return_value={'date': '2026-12-14', 'base': 'USD', 'quote': 'INR', 'rate': '92.29'})
+    def test_only_an_admin_can_read_monthly_receipts(self, _rate):
+        User = get_user_model()
+        admin = User.objects.create_superuser('admin', 'admin@example.com', 'secret')
+        other = User.objects.create_user('shivangi', password='secret')
+        client = APIClient()
+
+        client.force_authenticate(other)
+        denied = client.get('/api/orders/buyer-pos/monthly-receipts/')
+        self.assertEqual(denied.status_code, 403)
+
+        client.force_authenticate(admin)
+        allowed = client.get('/api/orders/buyer-pos/monthly-receipts/')
+        self.assertEqual(allowed.status_code, 200)
+        self.assertEqual(len(allowed.data['months']), 12)
+        self.assertEqual(allowed.data['currency'], 'USD')
+        self.assertEqual(allowed.data['rate']['rate'], '92.29')

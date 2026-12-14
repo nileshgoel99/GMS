@@ -17,6 +17,7 @@ from accounts.permissions import IsAdminRole
 from accounts.role_utils import user_is_admin
 
 from .dispatch_plan import dispatch_plan_item_for, dispatch_plan_payload
+from .monthly_receipts import monthly_order_receipts
 from .models import ProformaInvoice, ProformaInvoiceLine, TrimMaster, Indent, ItemIndentTemplate, BuyerPO, SalesEntry
 from .pdf import build_pi_pdf_bytes
 from .serializers import (
@@ -685,6 +686,10 @@ class BuyerPOViewSet(viewsets.ModelViewSet):
                 'items': items,
             },
         })
+
+    @action(detail=False, methods=['get'], url_path='monthly-receipts', permission_classes=[IsAdminRole])
+    def monthly_receipts(self, request):
+        return Response(monthly_order_receipts())
 
     @action(
         detail=True,

@@ -12,6 +12,7 @@ import ActiveOrdersModal from '../components/dashboard/ActiveOrdersModal';
 import PurchaseOrdersModal from '../components/dashboard/PurchaseOrdersModal';
 import PosDueToReceiveModal from '../components/dashboard/PosDueToReceiveModal';
 import DispatchPlannedModal from '../components/dashboard/DispatchPlannedModal';
+import OrderReceiptsChart, { UsdInrRate } from '../components/dashboard/OrderReceiptsChart';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { hasModuleAccess, isAdminUser } from '../config/permissions';
@@ -399,6 +400,7 @@ const Dashboard = () => {
   const [dueToReceiveOpen, setDueToReceiveOpen] = useState(false);
   const [dispatchOpen, setDispatchOpen] = useState(false);
   const [dispatchPlan, setDispatchPlan] = useState({ count: 0, items: [] });
+  const [monthlyReceipts, setMonthlyReceipts] = useState({ months: [], rate: null });
   const [payablesDue, setPayablesDue] = useState({});
   const [stats, setStats] = useState({
     orders: {},
@@ -441,17 +443,22 @@ const Dashboard = () => {
       if (showDispatchPlan) {
         tasks.push(['dispatchPlan', ordersAPI.getDispatchPlanned()]);
       }
+      if (isAdminUser(user)) {
+        tasks.push(['monthlyReceipts', ordersAPI.getMonthlyReceipts()]);
+      }
 
       const results = await Promise.allSettled(tasks.map(([, p]) => p));
       const next = { orders: {}, inventory: {}, procurement: {}, production: {}, paymentDue: {} };
       let payables = {};
       let planned = { count: 0, items: [] };
+      let receipts = { months: [], rate: null };
 
       results.forEach((res, idx) => {
         const [key] = tasks[idx];
         if (res.status === 'fulfilled') {
           if (key === 'payables') payables = res.value.data;
           else if (key === 'dispatchPlan') planned = res.value.data;
+          else if (key === 'monthlyReceipts') receipts = res.value.data;
           else next[key] = res.value.data;
         } else {
           console.error(`${key} stats:`, res.reason);
@@ -461,6 +468,7 @@ const Dashboard = () => {
       setStats(next);
       setPayablesDue(payables);
       setDispatchPlan(planned);
+      setMonthlyReceipts(receipts);
       setLoading(false);
     };
 
@@ -680,10 +688,17 @@ const Dashboard = () => {
       );
     }
 
-    // ADMIN — the four plant cards
+    // ADMIN — the four plant cards, then the order-receipt chart for admins
     const monthLabel = stats.procurement.current_month || stats.paymentDue.current_month || 'this month';
     return (
+      <Stack spacing={{ xs: 2, sm: 2.5 }}>
+      {isAdminUser(user) ? <UsdInrRate rate={monthlyReceipts.rate} /> : null}
       <Grid container spacing={{ xs: 2, sm: 2.5 }}>
+        {showDispatchPlan ? (
+          <Grid item xs={12} md={6}>
+            <DispatchPlanCard count={dispatchPlan.count || 0} onClick={() => setDispatchOpen(true)} />
+          </Grid>
+        ) : null}
         {showOrders ? (
           <Grid item xs={12} md={6}>
             <SectionCard fill title="Active orders" subtitle="Proforma invoices in the system" accent="info" headerIcon={<Assignment sx={{ fontSize: 22 }} />}>
@@ -695,11 +710,6 @@ const Dashboard = () => {
                 onClick={() => setActiveOrdersOpen(true)}
               />
             </SectionCard>
-          </Grid>
-        ) : null}
-        {showDispatchPlan ? (
-          <Grid item xs={12} md={6}>
-            <DispatchPlanCard count={dispatchPlan.count || 0} onClick={() => setDispatchOpen(true)} />
           </Grid>
         ) : null}
         {(showReceivables || showPayables) ? (
@@ -730,6 +740,10 @@ const Dashboard = () => {
           </Grid>
         ) : null}
       </Grid>
+      {isAdminUser(user) ? (
+        <OrderReceiptsChart months={monthlyReceipts.months || []} rate={monthlyReceipts.rate} />
+      ) : null}
+      </Stack>
     );
   };
 
