@@ -14,7 +14,7 @@ import {
 import { ordersAPI, procurementAPI, suppliersAPI, companyAPI } from '../services/api';
 import { slate, sectionPaperSxByIndex, warm } from '../theme/appTheme';
 import { resolveTaxModeFromStates } from '../utils/gstSupplyType';
-import { formatDateDMY } from '../utils/formatDate';
+import { formatDateDMY, parseToIso } from '../utils/formatDate';
 import AppDateField from '../components/AppDateField';
 import {
   isNumericTrimProperty,
@@ -809,6 +809,60 @@ const parseDeliveryDays = (terms) => {
   return Number.isFinite(days) && days >= 0 ? days : null;
 };
 
+const DATE_FIELD_LABELS = {
+  order_date: 'Order date',
+  expected_delivery_date: 'Delivery date',
+  supplier_ack_date: 'Supplier acknowledgement date',
+  po_number: 'PO number',
+  vendor_name: 'Supplier',
+  supplier: 'Supplier',
+  payment_terms: 'Payment terms',
+  delivery_terms: 'Delivery terms',
+};
+
+const dateFormatMessage = (label) => `Enter the ${label.toLowerCase()} as DD/MM/YYYY.`;
+
+const describeApiErrors = (data) => {
+  if (data == null || data === '') {
+    return { fields: {}, message: 'The purchase order could not be saved.' };
+  }
+  if (typeof data === 'string') return { fields: {}, message: data };
+  if (typeof data.detail === 'string') return { fields: {}, message: data.detail };
+
+  const fields = {};
+  const lines = [];
+  const push = (key, raw) => {
+    const label = DATE_FIELD_LABELS[key] || String(key).replace(/_/g, ' ');
+    const text = Array.isArray(raw)
+      ? raw.filter((part) => typeof part === 'string').join(' ')
+      : (typeof raw === 'string' ? raw : '');
+    const message = text && /date/i.test(label) && /format|valid/i.test(text)
+      ? dateFormatMessage(label)
+      : (text || 'Check this value.');
+    fields[key] = message;
+    lines.push(message.startsWith('Enter the ') ? message : `${label}: ${message}`);
+  };
+
+  if (Array.isArray(data)) {
+    return { fields: {}, message: data.filter((part) => typeof part === 'string').join(' ') || 'The purchase order could not be saved.' };
+  }
+  if (typeof data !== 'object') {
+    return { fields: {}, message: 'The purchase order could not be saved.' };
+  }
+  Object.entries(data).forEach(([key, value]) => {
+    if (typeof value === 'string' || (Array.isArray(value) && value.every((part) => typeof part === 'string'))) {
+      push(key, value);
+      return;
+    }
+    const label = DATE_FIELD_LABELS[key] || String(key).replace(/_/g, ' ');
+    lines.push(`${label} needs a correction.`);
+  });
+  return {
+    fields,
+    message: lines.join('\n') || 'The purchase order could not be saved.',
+  };
+};
+
 const addDaysToIsoDate = (isoDate, days) => {
   if (!isoDate || days == null) return '';
   const [y, m, d] = String(isoDate).split('-').map(Number);
@@ -1011,6 +1065,13 @@ export default function SupplierPOEditorPage() {
   const [emailOpen, setEmailOpen] = useState(false);
   const [emailNotice, setEmailNotice] = useState('');
   const [form, setForm] = useState(emptyForm());
+  const [fieldErrors, setFieldErrors] = useState({});
+  const dateDrafts = useRef({
+    order_date: '',
+    expected_delivery_date: '',
+    supplier_ack_date: '',
+  });
+  const dateAnchors = useRef({});
   const [suppliers, setSuppliers] = useState([]);
   const [trims, setTrims] = useState([]);
   const piLoadSeq = useRef(0);
@@ -1021,6 +1082,7 @@ export default function SupplierPOEditorPage() {
   const [piIndents, setPiIndents] = useState([]);
   const [selectedIndentId, setSelectedIndentId] = useState(null);
   const indentTouched = useRef(false);
+  const leaveForSupplierList = useRef(false);
   const itemsRef = useRef([]);
   const [piTrimsLoading, setPiTrimsLoading] = useState(false);
   const [piTotalPcs, setPiTotalPcs] = useState(0);
@@ -1029,6 +1091,26 @@ export default function SupplierPOEditorPage() {
   const [trimModalTargetRow, setTrimModalTargetRow] = useState(null);
   const [trimModalInitialName, setTrimModalInitialName] = useState('');
   const [supplierModalOpen, setSupplierModalOpen] = useState(false);
+
+  useEffect(() => {
+    dateDrafts.current.order_date = form.order_date || '';
+    dateDrafts.current.expected_delivery_date = form.expected_delivery_date || '';
+    dateDrafts.current.supplier_ack_date = form.supplier_ack_date || '';
+  }, [form.order_date, form.expected_delivery_date, form.supplier_ack_date]);
+
+  const clearFieldError = (key) => setFieldErrors((prev) => {
+    if (!prev[key]) return prev;
+    const next = { ...prev };
+    delete next[key];
+    return next;
+  });
+
+  const showFieldErrors = (errors, message) => {
+    setFieldErrors(errors);
+    const first = ['expected_delivery_date', 'order_date', 'supplier_ack_date'].find((key) => errors[key]);
+    if (first) dateAnchors.current[first]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    alert(message || 'The purchase order could not be saved.');
+  };
 
   const { markSaved } = useUnsavedDraft(form);
   useMarkSavedWhenReady(markSaved, { ready: !loading, loadKey: id });
@@ -1879,10 +1961,34 @@ export default function SupplierPOEditorPage() {
     const items = form.items.filter((r) => r.particulars?.trim() || r.trim || effectiveFabricMode);
     if (!items.length) { alert('Add at least one line item.'); return; }
 
+    const dateFields = [
+      ['order_date', true],
+      ['expected_delivery_date', false],
+      ['supplier_ack_date', false],
+    ];
+    const dateErrors = {};
+    const dates = {};
+    dateFields.forEach(([key, required]) => {
+      const raw = dateDrafts.current[key] ?? form[key];
+      const iso = parseToIso(raw);
+      const label = DATE_FIELD_LABELS[key];
+      if (iso == null || (required && !iso)) {
+        dateErrors[key] = dateFormatMessage(label);
+      } else {
+        dates[key] = iso || null;
+      }
+    });
+    if (Object.keys(dateErrors).length) {
+      const lines = [...new Set(Object.values(dateErrors))];
+      showFieldErrors(dateErrors, lines.join('\n'));
+      return;
+    }
+
     setSaving(true);
     try {
       const payload = {
         ...form,
+        ...dates,
         po_number: poNumber,
         tax_mode: effectiveTaxMode,
         supplier: form.supplier,
@@ -1895,7 +2001,7 @@ export default function SupplierPOEditorPage() {
         cgst_percent: parseFloat(form.cgst_percent) || 0,
         sgst_percent: parseFloat(form.sgst_percent) || 0,
         igst_percent: parseFloat(form.igst_percent) || 0,
-        supplier_ack_date: form.supplier_ack_date || null,
+        supplier_ack_date: dates.supplier_ack_date,
         status: 'ORDERED',
         items: items.map((row, i) => ({
           serial_no: row.serial_no || i + 1,
@@ -1914,6 +2020,7 @@ export default function SupplierPOEditorPage() {
       const saved = isNew
         ? await procurementAPI.create(payload)
         : await procurementAPI.update(id, payload);
+      setFieldErrors({});
       markSaved(form);
       if (isNew) {
         navigate(`/procurement/${saved.data.id}`, { state: { promptEmail: true } });
@@ -1921,7 +2028,9 @@ export default function SupplierPOEditorPage() {
         navigate('/procurement');
       }
     } catch (e) {
-      alert('Save failed: ' + (e.response?.data ? JSON.stringify(e.response.data) : e.message));
+      const described = describeApiErrors(e.response?.data);
+      if (Object.keys(described.fields).length) showFieldErrors(described.fields, described.message);
+      else alert(described.message || e.message || 'The purchase order could not be saved.');
     } finally {
       setSaving(false);
     }
@@ -1950,10 +2059,29 @@ export default function SupplierPOEditorPage() {
 
   useEffect(() => {
     if (loading || isNew || !location.state?.promptEmail) return undefined;
+    leaveForSupplierList.current = true;
     setEmailOpen(true);
     navigate(location.pathname, { replace: true, state: {} });
     return undefined;
   }, [loading, isNew, location.state, location.pathname, navigate]);
+
+  const emailSentNotice = (result) => {
+    const sentTo = result?.email || supplierEmail;
+    const copies = Array.isArray(result?.copies) ? result.copies.filter(Boolean) : [];
+    const copyLine = copies.length ? ` A copy went to ${copies.join(' and ')}.` : '';
+    return `Purchase order ${form.po_number} was sent to ${sentTo}.${copyLine}`;
+  };
+
+  const finishEmail = (notice) => {
+    setEmailOpen(false);
+    if (leaveForSupplierList.current) {
+      leaveForSupplierList.current = false;
+      markSaved();
+      navigate('/procurement', notice ? { state: { emailNotice: notice } } : undefined);
+      return;
+    }
+    if (notice) setEmailNotice(notice);
+  };
 
   const supplierEmail = (form.vendor_email || selectedSupplier?.email || '').trim();
 
@@ -2059,18 +2187,23 @@ export default function SupplierPOEditorPage() {
               }}
             />
           </Grid>
-          <Grid item xs={12} sm={6} md={4}>
+          <Grid item xs={12} sm={6} md={4} ref={(node) => { dateAnchors.current.order_date = node; }}>
             <AppDateField fullWidth size="small" label="Order Date" value={form.order_date}
               onChange={(e) => {
                 const order_date = e.target.value;
+                dateDrafts.current.order_date = order_date;
+                clearFieldError('order_date');
                 setForm((f) => {
                   const days = parseDeliveryDays(f.delivery_terms);
                   const expected_delivery_date = days != null
                     ? addDaysToIsoDate(order_date, days)
                     : f.expected_delivery_date;
+                  dateDrafts.current.expected_delivery_date = expected_delivery_date;
                   return { ...f, order_date, expected_delivery_date };
                 });
               }}
+              error={Boolean(fieldErrors.order_date)}
+              helperText={fieldErrors.order_date || ' '}
               InputLabelProps={{ shrink: true }} sx={sxInput} />
           </Grid>
           <Grid item xs={12} sm={12} md={4}>
@@ -2194,8 +2327,10 @@ export default function SupplierPOEditorPage() {
                   const expected_delivery_date = days != null
                     ? addDaysToIsoDate(f.order_date, days)
                     : f.expected_delivery_date;
+                  dateDrafts.current.expected_delivery_date = expected_delivery_date;
                   return { ...f, delivery_terms, expected_delivery_date };
                 });
+                if (parseDeliveryDays(delivery_terms) != null) clearFieldError('expected_delivery_date');
               }}
               placeholder="e.g. 30"
               helperText="Lead time in days from order date"
@@ -2205,18 +2340,24 @@ export default function SupplierPOEditorPage() {
               sx={sxInput}
             />
           </Grid>
-          <Grid item xs={12} sm={6} md={3}>
+          <Grid item xs={12} sm={6} md={3} ref={(node) => { dateAnchors.current.expected_delivery_date = node; }}>
             <AppDateField
               fullWidth
               size="small"
               label="Delivery Date"
               value={form.expected_delivery_date}
-              onChange={(e) => setForm((f) => ({ ...f, expected_delivery_date: e.target.value }))}
+              onChange={(e) => {
+                dateDrafts.current.expected_delivery_date = e.target.value;
+                clearFieldError('expected_delivery_date');
+                setForm((f) => ({ ...f, expected_delivery_date: e.target.value }));
+              }}
+              error={Boolean(fieldErrors.expected_delivery_date)}
               InputLabelProps={{ shrink: true }}
               helperText={
-                parseDeliveryDays(form.delivery_terms) != null
+                fieldErrors.expected_delivery_date
+                || (parseDeliveryDays(form.delivery_terms) != null
                   ? `Auto from order date + ${parseDeliveryDays(form.delivery_terms)} days`
-                  : ' '
+                  : ' ')
               }
               sx={sxInput}
             />
@@ -2771,9 +2912,15 @@ export default function SupplierPOEditorPage() {
                 <TextField fullWidth size="small" label="Supplier Ack. Name" value={form.supplier_ack_name}
                   onChange={(e) => setForm((f) => ({ ...f, supplier_ack_name: e.target.value }))} sx={sxInput} />
               </Grid>
-              <Grid item xs={12} sm={4}>
+              <Grid item xs={12} sm={4} ref={(node) => { dateAnchors.current.supplier_ack_date = node; }}>
                 <AppDateField fullWidth size="small" label="Supplier Ack. Date" value={form.supplier_ack_date}
-                  onChange={(e) => setForm((f) => ({ ...f, supplier_ack_date: e.target.value }))}
+                  onChange={(e) => {
+                    dateDrafts.current.supplier_ack_date = e.target.value;
+                    clearFieldError('supplier_ack_date');
+                    setForm((f) => ({ ...f, supplier_ack_date: e.target.value }));
+                  }}
+                  error={Boolean(fieldErrors.supplier_ack_date)}
+                  helperText={fieldErrors.supplier_ack_date || ' '}
                   InputLabelProps={{ shrink: true }} sx={sxInput} />
               </Grid>
             </Grid>
@@ -2832,8 +2979,13 @@ export default function SupplierPOEditorPage() {
         poNumber={form.po_number}
         supplierName={form.vendor_name}
         initialEmail={supplierEmail}
-        onClose={() => setEmailOpen(false)}
+        onClose={() => finishEmail('')}
         onSent={(result) => {
+          const notice = emailSentNotice(result);
+          if (leaveForSupplierList.current) {
+            finishEmail(notice);
+            return;
+          }
           const sentTo = result?.email || supplierEmail;
           setForm((current) => ({ ...current, vendor_email: sentTo }));
           if (form.supplier) {
@@ -2841,8 +2993,7 @@ export default function SupplierPOEditorPage() {
               row.id === form.supplier ? { ...row, email: sentTo } : row
             )));
           }
-          setEmailOpen(false);
-          setEmailNotice(`Purchase order ${form.po_number} was sent to ${sentTo}.`);
+          finishEmail(notice);
         }}
       />
 

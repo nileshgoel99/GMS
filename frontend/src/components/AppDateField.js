@@ -3,7 +3,7 @@ import { IconButton, InputAdornment, TextField } from '@mui/material';
 import { CalendarToday } from '@mui/icons-material';
 import { formatDateDMY, parseToIso } from '../utils/formatDate';
 
-/** Date entry that always shows and accepts DD/MM/YYYY. Value stays YYYY-MM-DD. */
+/** Date entry that shows and accepts DD/MM/YYYY. A valid value is stored as YYYY-MM-DD. */
 export default function AppDateField({
   value,
   onChange,
@@ -28,12 +28,13 @@ export default function AppDateField({
     const trimmed = String(raw || '').trim();
     if (!trimmed) {
       setText('');
-      if (value) emit('');
+      emit('');
       return;
     }
     const iso = parseToIso(trimmed);
     if (!iso) {
-      setText(formatDateDMY(value));
+      setText(trimmed);
+      if (trimmed !== (value || '')) emit(trimmed);
       return;
     }
     setText(formatDateDMY(iso));
@@ -46,11 +47,16 @@ export default function AppDateField({
       type="text"
       value={text}
       placeholder={placeholder}
-      onChange={(event) => setText(event.target.value)}
+      onChange={(event) => {
+        const next = event.target.value;
+        setText(next);
+        const iso = parseToIso(next);
+        emit(iso === null ? next : iso);
+      }}
       onFocus={() => setFocused(true)}
-      onBlur={() => {
+      onBlur={(event) => {
         setFocused(false);
-        commit(text);
+        commit(event.target.value);
       }}
       InputLabelProps={{ shrink: true, ...InputLabelProps }}
       inputProps={{ inputMode: 'numeric', ...inputProps }}
