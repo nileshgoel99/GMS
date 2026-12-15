@@ -355,7 +355,11 @@ function PoParties({ po }) {
       <PartyCell title="Supplier">
         <strong style={{ fontSize: '7.5pt', fontFamily: FONT.body, color: BRAND.black }}>{po.vendor_name || '—'}</strong>
         {po.vendor_address && <div style={{ whiteSpace: 'pre-line', marginTop: 3, color: BRAND.textMuted, fontSize: '7pt' }}>{po.vendor_address}</div>}
-        {[po.attention && `Attn: ${po.attention}`, po.vendor_phone, po.vendor_email].filter(Boolean).map((t) => (
+        {[
+          po.attention && `Attn: ${po.attention}`,
+          po.vendor_phone,
+          ...(Array.isArray(po.supplier_emails) && po.supplier_emails.length ? po.supplier_emails : [po.vendor_email]),
+        ].filter(Boolean).map((t) => (
           <div key={t} style={{ color: BRAND.textMuted, marginTop: 2, fontSize: '8pt' }}>{t}</div>
         ))}
         {po.supplier_gst ? (

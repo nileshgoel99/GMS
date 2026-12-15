@@ -21,40 +21,89 @@ PURCHASE_ORDER_COPIES = (
 )
 
 
+def confirmed_supplier_emails(data):
+    """The address list the user confirmed, or None when they sent no addresses.
+
+    An empty list means they confirmed a send with nobody on it.
+    A single `email` string is the older one-address request.
+    """
+    if not isinstance(data, dict):
+        return None
+    if 'emails' in data and data.get('emails') is not None:
+        raw = data.get('emails')
+        if isinstance(raw, str):
+            return [part.strip() for part in raw.replace(';', ',').split(',') if part.strip()]
+        if isinstance(raw, list):
+            return [str(item or '').strip() for item in raw if str(item or '').strip()]
+        return []
+    single = str(data.get('email') or '').strip()
+    if single:
+        return [single]
+    if 'email' in data:
+        return []
+    return None
+
+
+def supplier_email_addresses(po):
+    if po.supplier_id:
+        return po.supplier.email_addresses()
+    vendor = (po.vendor_email or '').strip()
+    return [vendor] if vendor else []
+
+
 def supplier_email_address(po):
-    if po.supplier_id and (po.supplier.email or '').strip():
-        return po.supplier.email.strip()
-    return (po.vendor_email or '').strip()
+    addresses = supplier_email_addresses(po)
+    return addresses[0] if addresses else ''
 
 
-def save_supplier_email(po, email):
-    """Store an address the user just typed, on the supplier and on this order."""
-    address = (email or '').strip()
-    try:
-        validate_email(address)
-    except ValidationError as exc:
-        raise DispatchEmailError('Enter a valid email address.') from exc
-    if po.supplier_id and address != (po.supplier.email or '').strip():
-        po.supplier.email = address
-        po.supplier.save(update_fields=['email', 'updated_at'])
-    if address != (po.vendor_email or '').strip():
-        po.vendor_email = address
-        po.save(update_fields=['vendor_email', 'updated_at'])
-    return address
-
-
-def send_supplier_po(po, email=None):
-    """Email the purchase-order PDF. Raises DispatchEmailError with a message safe to show."""
-    if email:
-        address = save_supplier_email(po, email)
-    else:
-        address = supplier_email_address(po)
+def save_supplier_emails(po, emails):
+    """Store the confirmed address list on the supplier and the first address on this order."""
+    addresses = []
+    seen = set()
+    for raw in emails or []:
+        address = str(raw or '').strip()
         if not address:
-            raise DispatchEmailError('Add the supplier email address before sending this purchase order.')
+            continue
         try:
             validate_email(address)
         except ValidationError as exc:
-            raise DispatchEmailError('The supplier email address is not valid.') from exc
+            raise DispatchEmailError(f'{address} is not a valid email address.') from exc
+        key = address.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        addresses.append(address)
+    if not addresses:
+        raise DispatchEmailError('Add at least one supplier email address before sending this purchase order.')
+    if po.supplier_id:
+        po.supplier.emails = addresses
+        po.supplier.email = addresses[0]
+        po.supplier.save(update_fields=['emails', 'email', 'updated_at'])
+    if (po.vendor_email or '').strip() != addresses[0]:
+        po.vendor_email = addresses[0]
+        po.save(update_fields=['vendor_email', 'updated_at'])
+    return addresses
+
+
+def send_supplier_po(po, emails=None):
+    """Email the purchase-order PDF to every confirmed supplier address.
+
+    emails is the list the user confirmed. None means use the addresses already saved.
+    A single string is accepted for the older one-address call.
+    """
+    if isinstance(emails, str):
+        emails = [emails] if emails.strip() else []
+    if emails is not None:
+        addresses = save_supplier_emails(po, emails)
+    else:
+        addresses = supplier_email_addresses(po)
+        if not addresses:
+            raise DispatchEmailError('Add at least one supplier email address before sending this purchase order.')
+        for address in addresses:
+            try:
+                validate_email(address)
+            except ValidationError as exc:
+                raise DispatchEmailError(f'{address} is not a valid email address.') from exc
 
     from company.models import CompanyProfile
 
@@ -92,10 +141,11 @@ def send_supplier_po(po, email=None):
         '</div>'
     )
     message = MIMEMultipart('mixed')
-    copies = [copy for copy in PURCHASE_ORDER_COPIES if copy.lower() != address.lower()]
+    to_keys = {address.lower() for address in addresses}
+    copies = [copy for copy in PURCHASE_ORDER_COPIES if copy.lower() not in to_keys]
     message['Subject'] = f'Purchase order {po.po_number}'
     message['From'] = f'{company_name} <{from_email}>'
-    message['To'] = address
+    message['To'] = ', '.join(addresses)
     if copies:
         message['Cc'] = ', '.join(copies)
     body = MIMEMultipart('alternative')
@@ -118,7 +168,7 @@ def send_supplier_po(po, email=None):
     try:
         response = client.send_raw_email(
             Source=from_email,
-            Destinations=[address, *copies],
+            Destinations=[*addresses, *copies],
             RawMessage={'Data': message.as_string()},
         )
     except ClientError as exc:
@@ -129,7 +179,8 @@ def send_supplier_po(po, email=None):
 
     return {
         'po_number': po.po_number,
-        'email': address,
+        'email': addresses[0],
+        'emails': addresses,
         'copies': copies,
         'from_email': from_email,
         'message_id': response.get('MessageId', ''),

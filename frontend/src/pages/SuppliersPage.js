@@ -103,7 +103,10 @@ export default function SuppliersPage() {
   };
 
   const formatContact = (row) => {
-    const parts = [row.contact_person, row.phone, row.email].filter(Boolean);
+    const emails = Array.isArray(row.emails) && row.emails.length
+      ? row.emails
+      : (row.email ? [row.email] : []);
+    const parts = [row.contact_person, row.phone, emails.join(', ')].filter(Boolean);
     return parts.length ? parts.join(' · ') : '—';
   };
 

@@ -97,6 +97,7 @@ class SupplierPoEmailApiTests(TestCase):
         self.supplier.refresh_from_db()
         self.po.refresh_from_db()
         self.assertEqual(self.supplier.email, 'orders@laxmi.example')
+        self.assertEqual(self.supplier.emails, ['orders@laxmi.example'])
         self.assertEqual(self.po.vendor_email, 'orders@laxmi.example')
         raw = boto_client.return_value.send_raw_email.call_args.kwargs['RawMessage']['Data']
         self.assertIn('notifications@weavecore.in', raw)
@@ -110,6 +111,29 @@ class SupplierPoEmailApiTests(TestCase):
         ])
         self.assertIn('application/pdf', raw)
         self.assertIn('JBI-PO-26-27-901.pdf', raw)
+
+    @patch('boto3.client')
+    def test_every_saved_address_is_confirmed_and_sent(self, boto_client):
+        boto_client.return_value.send_raw_email.return_value = {'MessageId': 'msg-many'}
+        self.supplier.email = 'orders@laxmi.example'
+        self.supplier.emails = ['orders@laxmi.example', 'accounts@laxmi.example']
+        self.supplier.save(update_fields=['email', 'emails'])
+        response = self.client.post(
+            f'/api/procurement/po/{self.po.id}/send-to-supplier/',
+            {'emails': ['orders@laxmi.example', 'accounts@laxmi.example', 'orders@laxmi.example']},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['emails'], ['orders@laxmi.example', 'accounts@laxmi.example'])
+        destinations = boto_client.return_value.send_raw_email.call_args.kwargs['Destinations']
+        self.assertEqual(destinations, [
+            'orders@laxmi.example',
+            'accounts@laxmi.example',
+            'shivangi.jain@jbinternational.co.in',
+            'purchase@jbinternational.co.in',
+        ])
+        raw = boto_client.return_value.send_raw_email.call_args.kwargs['RawMessage']['Data']
+        self.assertIn('To: orders@laxmi.example, accounts@laxmi.example', raw)
 
 
 class SupplierDeliveryDigestTests(TestCase):

@@ -10,7 +10,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from company.models import CompanyProfile
 from orders.dispatch_digest import DispatchEmailError
 from .models import PurchaseOrder, PurchaseOrderItem, POReceipt, PurchaseBill, PurchaseBillDocument
-from .po_email import send_supplier_po, supplier_email_address
+from .po_email import confirmed_supplier_emails, send_supplier_po, supplier_email_addresses
 from .po_numbering import next_supplier_po_number
 from .bill_numbering import next_purchase_bill_ref
 from .payment_due import build_bills_payables_payload, month_bounds
@@ -66,9 +66,8 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
     def send_reminder(self, request, pk=None):
         """Record a delivery reminder and return an email the user can send."""
         po = self.get_object()
-        email = (po.vendor_email or '').strip()
-        if not email and po.supplier_id:
-            email = (po.supplier.email or '').strip()
+        addresses = supplier_email_addresses(po)
+        email = ', '.join(addresses)
         if not email:
             return Response(
                 {'detail': 'This supplier has no email address. Add one on the supplier, then send the reminder.'},
@@ -101,16 +100,21 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'], url_path='send-to-supplier')
     def send_to_supplier(self, request, pk=None):
-        """Email the purchase-order PDF. Saves a newly entered supplier address."""
+        """Email the purchase-order PDF to every address the user confirms."""
         po = self.get_object()
-        typed = str(request.data.get('email') or '').strip()
-        if not typed and not supplier_email_address(po):
+        typed = confirmed_supplier_emails(request.data)
+        if typed is not None and not typed:
+            return Response(
+                {'detail': 'Add at least one supplier email address before sending this purchase order.', 'code': 'email_required'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if typed is None and not supplier_email_addresses(po):
             return Response(
                 {'detail': 'Add the supplier email address before sending this purchase order.', 'code': 'email_required'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         try:
-            result = send_supplier_po(po, typed or None)
+            result = send_supplier_po(po, typed)
         except DispatchEmailError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(result)

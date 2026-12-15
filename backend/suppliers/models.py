@@ -14,6 +14,11 @@ class Supplier(models.Model):
 
     contact_person = models.CharField(max_length=255, blank=True, default='')
     email = models.EmailField(blank=True, default='')
+    emails = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Every email address for this supplier. The first one is also stored in email.',
+    )
     phone = models.CharField(max_length=40, blank=True, default='')
     website = models.CharField(max_length=255, blank=True, default='')
 
@@ -71,6 +76,18 @@ class Supplier(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.country})"
+
+    def email_addresses(self):
+        stored = []
+        seen = set()
+        for item in list(self.emails or []) + [self.email or '']:
+            address = str(item or '').strip()
+            key = address.lower()
+            if not address or key in seen:
+                continue
+            seen.add(key)
+            stored.append(address)
+        return stored
 
     def add_supplies_in(self, *labels):
         """Append trim names/categories to supplies_in (case-insensitive, no dupes)."""

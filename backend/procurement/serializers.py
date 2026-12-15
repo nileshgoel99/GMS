@@ -36,8 +36,9 @@ def _sync_supplier_fields(validated_data):
         supplier.postal_code,
         supplier.country,
     ]))
-    if supplier.email:
-        validated_data['vendor_email'] = supplier.email
+    addresses = supplier.email_addresses()
+    if addresses:
+        validated_data['vendor_email'] = addresses[0]
     if supplier.phone:
         validated_data['vendor_phone'] = supplier.phone
     if supplier.contact_person and not validated_data.get('attention'):

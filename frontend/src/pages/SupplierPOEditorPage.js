@@ -26,7 +26,7 @@ import SupplierPOPrintDocument, { supplierPoPrintCss } from '../components/procu
 import SendSupplierPoDialog from '../components/procurement/SendSupplierPoDialog';
 import { bindPrintRootLift } from '../utils/documentPrint';
 import AddTrimModal from '../components/trims/AddTrimModal';
-import AddSupplierModal from '../components/suppliers/AddSupplierModal';
+import AddSupplierModal, { supplierEmailAddresses } from '../components/suppliers/AddSupplierModal';
 import { useUnsavedDraft, useMarkSavedWhenReady } from '../hooks/useUnsavedChanges';
 
 const DEFAULT_COMMENTS = `Please confirm acceptance of this purchase order and advise the delivery schedule.
@@ -1628,7 +1628,7 @@ export default function SupplierPOEditorPage() {
       supplier: supplier.id,
       vendor_name: supplier.name,
       vendor_address: addr,
-      vendor_email: supplier.email || '',
+      vendor_email: supplierEmailAddresses(supplier)[0] || '',
       vendor_phone: supplier.phone || '',
       attention: supplier.contact_person || f.attention,
       payment_terms: (supplier.payment_terms || '').trim() || f.payment_terms,
@@ -2046,6 +2046,13 @@ export default function SupplierPOEditorPage() {
   };
 
   const supplierText = useMemo(() => supplierBlock(form), [form]);
+  const supplierEmails = useMemo(
+    () => supplierEmailAddresses({
+      emails: selectedSupplier?.emails,
+      email: form.vendor_email || selectedSupplier?.email || '',
+    }),
+    [selectedSupplier, form.vendor_email],
+  );
   const printPo = useMemo(() => {
     const piNumber = form.pi_number || piList.find((p) => p.id === form.pi)?.pi_number || '';
     return {
@@ -2054,8 +2061,9 @@ export default function SupplierPOEditorPage() {
       items: form.items,
       supplier_gst: selectedSupplier?.gst || '',
       supplier_tax_id_type: selectedSupplier?.tax_id_type || '',
+      supplier_emails: supplierEmails,
     };
-  }, [form, piList, selectedSupplier]);
+  }, [form, piList, selectedSupplier, supplierEmails]);
 
   useEffect(() => {
     if (loading || isNew || !location.state?.promptEmail) return undefined;
@@ -2066,7 +2074,10 @@ export default function SupplierPOEditorPage() {
   }, [loading, isNew, location.state, location.pathname, navigate]);
 
   const emailSentNotice = (result) => {
-    const sentTo = result?.email || supplierEmail;
+    const sentList = Array.isArray(result?.emails) && result.emails.length
+      ? result.emails
+      : [result?.email || supplierEmails[0]].filter(Boolean);
+    const sentTo = sentList.join(' and ');
     const copies = Array.isArray(result?.copies) ? result.copies.filter(Boolean) : [];
     const copyLine = copies.length ? ` A copy went to ${copies.join(' and ')}.` : '';
     return `Purchase order ${form.po_number} was sent to ${sentTo}.${copyLine}`;
@@ -2082,8 +2093,6 @@ export default function SupplierPOEditorPage() {
     }
     if (notice) setEmailNotice(notice);
   };
-
-  const supplierEmail = (form.vendor_email || selectedSupplier?.email || '').trim();
 
   const sxInput = { '& .MuiInputBase-root': { borderRadius: 1.5 } };
 
@@ -2978,19 +2987,21 @@ export default function SupplierPOEditorPage() {
         poId={id}
         poNumber={form.po_number}
         supplierName={form.vendor_name}
-        initialEmail={supplierEmail}
+        initialEmails={supplierEmails}
         onClose={() => finishEmail('')}
         onSent={(result) => {
           const notice = emailSentNotice(result);
+          const sentList = Array.isArray(result?.emails) && result.emails.length
+            ? result.emails
+            : [result?.email || supplierEmails[0]].filter(Boolean);
           if (leaveForSupplierList.current) {
             finishEmail(notice);
             return;
           }
-          const sentTo = result?.email || supplierEmail;
-          setForm((current) => ({ ...current, vendor_email: sentTo }));
+          setForm((current) => ({ ...current, vendor_email: sentList[0] || '' }));
           if (form.supplier) {
             setSuppliers((rows) => rows.map((row) => (
-              row.id === form.supplier ? { ...row, email: sentTo } : row
+              row.id === form.supplier ? { ...row, email: sentList[0] || '', emails: sentList } : row
             )));
           }
           finishEmail(notice);

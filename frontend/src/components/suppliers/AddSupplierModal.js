@@ -28,6 +28,19 @@ export const INTERNATIONAL_TAX_TYPES = [
 
 export const CURRENCY_OPTIONS = ['INR', 'USD', 'EUR', 'GBP', 'CNY', 'BDT', 'VND', 'TRY', 'AED', 'SGD', 'HKD', 'JPY', 'KRW'];
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function supplierEmailAddresses(row) {
+  const listed = Array.isArray(row?.emails)
+    ? row.emails.map((item) => String(item || '').trim()).filter(Boolean)
+    : [];
+  const primary = String(row?.email || '').trim();
+  if (primary && !listed.some((item) => item.toLowerCase() === primary.toLowerCase())) {
+    return [primary, ...listed];
+  }
+  return listed;
+}
+
 export const emptySupplierForm = () => ({
   name: '',
   address: '',
@@ -36,7 +49,7 @@ export const emptySupplierForm = () => ({
   postal_code: '',
   country: 'India',
   contact_person: '',
-  email: '',
+  emails: [],
   phone: '',
   website: '',
   is_international: false,
@@ -62,7 +75,7 @@ export function supplierToForm(row) {
     postal_code: row.postal_code || '',
     country: row.country || '',
     contact_person: row.contact_person || '',
-    email: row.email || '',
+    emails: supplierEmailAddresses(row),
     phone: row.phone || '',
     website: row.website || '',
     is_international: isIntl,
@@ -162,6 +175,8 @@ function fieldIcon(Icon) {
 export default function AddSupplierModal({ open, onClose, onSaved, editing = null }) {
   const theme = useTheme();
   const [form, setForm] = useState(emptySupplierForm());
+  const [emailDraft, setEmailDraft] = useState('');
+  const [emailError, setEmailError] = useState('');
   const [saving, setSaving] = useState(false);
   const baselineRef = useRef(JSON.stringify(emptySupplierForm()));
   const wasOpen = useRef(false);
@@ -170,6 +185,8 @@ export default function AddSupplierModal({ open, onClose, onSaved, editing = nul
     if (open && !wasOpen.current) {
       const next = supplierToForm(editing);
       setForm(next);
+      setEmailDraft('');
+      setEmailError('');
       baselineRef.current = JSON.stringify(next);
     }
     wasOpen.current = open;
@@ -181,6 +198,8 @@ export default function AddSupplierModal({ open, onClose, onSaved, editing = nul
     if (saving) return;
     if (!confirmDiscardUnsaved(isDirty)) return;
     setForm(emptySupplierForm());
+    setEmailDraft('');
+    setEmailError('');
     onClose();
   };
 
@@ -204,9 +223,23 @@ export default function AddSupplierModal({ open, onClose, onSaved, editing = nul
     }));
   };
 
+  const addEmail = (current = form.emails || [], draft = emailDraft) => {
+    const address = draft.trim();
+    if (!address) return current;
+    if (!EMAIL_RE.test(address)) {
+      setEmailError('Enter a valid email address.');
+      return null;
+    }
+    setEmailError('');
+    if (current.some((item) => item.toLowerCase() === address.toLowerCase())) return current;
+    return [...current, address];
+  };
+
   const handleSave = async () => {
     if (!form.name.trim()) { alert('Supplier name is required.'); return; }
     if (!form.country.trim()) { alert('Country is required.'); return; }
+    const emails = addEmail();
+    if (!emails) return;
 
     setSaving(true);
     try {
@@ -217,7 +250,8 @@ export default function AddSupplierModal({ open, onClose, onSaved, editing = nul
         gst: form.gst.trim(),
         tax_id_type: form.is_international ? form.tax_id_type.trim() : (form.tax_id_type.trim() || 'GST'),
         contact_person: form.contact_person.trim(),
-        email: form.email.trim(),
+        emails,
+        email: emails[0] || '',
         phone: form.phone.trim(),
         website: form.website.trim(),
         city: form.city.trim(),
@@ -235,6 +269,8 @@ export default function AddSupplierModal({ open, onClose, onSaved, editing = nul
         saved = res.data;
       }
       setForm(emptySupplierForm());
+      setEmailDraft('');
+      setEmailError('');
       onSaved?.(saved);
       onClose();
     } catch (e) {
@@ -405,7 +441,7 @@ export default function AddSupplierModal({ open, onClose, onSaved, editing = nul
             {/* Contact */}
             <Grid item xs={12}>
               <SectionCard accent="#0ea5e9">
-                <SectionTitle icon={ContactMail} title="Contact Information" subtitle="Primary point of contact" />
+                <SectionTitle icon={ContactMail} title="Contact Information" subtitle="Add every address that should receive purchase orders" />
                 <Grid container spacing={2}>
                   <Grid item xs={12} sm={6}>
                     <TextField fullWidth size="small" label="Contact Person"
@@ -414,12 +450,51 @@ export default function AddSupplierModal({ open, onClose, onSaved, editing = nul
                       placeholder="Primary contact name"
                       InputProps={fieldIcon(Person)} />
                   </Grid>
-                  <Grid item xs={12} sm={6}>
-                    <TextField fullWidth size="small" label="Email" type="email"
-                      value={form.email}
-                      onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-                      placeholder="sales@supplier.com"
-                      InputProps={fieldIcon(Email)} />
+                  <Grid item xs={12}>
+                    <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
+                      <TextField fullWidth size="small" label="Email" type="email"
+                        value={emailDraft}
+                        error={Boolean(emailError)}
+                        helperText={emailError || 'Press Add for each address. The first one is the main contact.'}
+                        onChange={(e) => { setEmailDraft(e.target.value); setEmailError(''); }}
+                        onKeyDown={(e) => {
+                          if (e.key !== 'Enter') return;
+                          e.preventDefault();
+                          const next = addEmail();
+                          if (!next) return;
+                          setForm((f) => ({ ...f, emails: next }));
+                          setEmailDraft('');
+                        }}
+                        placeholder="orders@supplier.com"
+                        InputProps={fieldIcon(Email)} />
+                      <Button
+                        variant="outlined"
+                        onClick={() => {
+                          const next = addEmail();
+                          if (!next) return;
+                          setForm((f) => ({ ...f, emails: next }));
+                          setEmailDraft('');
+                        }}
+                        sx={{ textTransform: 'none', mt: 0.25, flexShrink: 0 }}
+                      >
+                        Add
+                      </Button>
+                    </Box>
+                    {form.emails.length > 0 && (
+                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 1.25 }}>
+                        {form.emails.map((address) => (
+                          <Chip
+                            key={address}
+                            label={address}
+                            size="small"
+                            onDelete={() => setForm((f) => ({
+                              ...f,
+                              emails: f.emails.filter((item) => item !== address),
+                            }))}
+                          />
+                        ))}
+                      </Box>
+                    )}
                   </Grid>
                   <Grid item xs={12} sm={6}>
                     <TextField fullWidth size="small" label="Phone / WhatsApp"

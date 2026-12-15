@@ -243,8 +243,11 @@ def build_supplier_po_pdf(po, company=None) -> bytes:
         supplier_bits.append(f'Attn: {_esc(po.attention)}')
     if po.vendor_phone:
         supplier_bits.append(_esc(po.vendor_phone))
-    if po.vendor_email:
-        supplier_bits.append(_esc(po.vendor_email))
+    recipient_addresses = supplier.email_addresses() if supplier is not None else []
+    if not recipient_addresses and po.vendor_email:
+        recipient_addresses = [po.vendor_email]
+    for address in recipient_addresses:
+        supplier_bits.append(_esc(address))
     if supplier and supplier.gst:
         tax_label = (supplier.tax_id_type or 'GSTIN').strip() or 'GSTIN'
         supplier_bits.append(f'{_esc(tax_label)} {_esc(supplier.gst)}')

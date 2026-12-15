@@ -226,7 +226,10 @@ export default function SupplierDashboardPage() {
   const pending = filtered.orders.filter((po) => PENDING.has(po.status));
   const drafts = filtered.orders.filter((po) => po.status === 'DRAFT');
   const place = supplier ? [supplier.city, supplier.country].filter(Boolean).join(', ') : '';
-  const contact = supplier ? [supplier.contact_person, supplier.phone, supplier.email].filter(Boolean).join(' · ') : '';
+  const contactEmails = Array.isArray(supplier?.emails) && supplier.emails.length
+    ? supplier.emails
+    : (supplier?.email ? [supplier.email] : []);
+  const contact = supplier ? [supplier.contact_person, supplier.phone, contactEmails.join(', ')].filter(Boolean).join(' · ') : '';
 
   return (
     <Box sx={{ p: { xs: 2, sm: 3 } }}>

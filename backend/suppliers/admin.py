@@ -11,7 +11,7 @@ class SupplierAdmin(admin.ModelAdmin):
     readonly_fields = ['created_at', 'updated_at']
     fields = [
         'name', 'address', 'city', 'state_province', 'postal_code', 'country',
-        'contact_person', 'email', 'phone', 'website',
+        'contact_person', 'email', 'emails', 'phone', 'website',
         'is_international', 'tax_id_type', 'gst', 'currency',
         'supplies_in', 'notes', 'is_active',
         'created_by', 'created_at', 'updated_at',

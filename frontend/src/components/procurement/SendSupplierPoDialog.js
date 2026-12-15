@@ -1,42 +1,75 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField, Typography,
+  Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, TextField, Typography,
 } from '@mui/material';
 import { procurementAPI } from '../../services/api';
 
-const PURCHASE_ORDER_COPIES = 'shivangi.jain@jbinternational.co.in and purchase@jbinternational.co.in';
+const INTERNAL_COPIES = [
+  'shivangi.jain@jbinternational.co.in',
+  'purchase@jbinternational.co.in',
+];
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function uniqueAddresses(values) {
+  const seen = new Set();
+  const list = [];
+  (values || []).forEach((item) => {
+    const address = String(item || '').trim();
+    const key = address.toLowerCase();
+    if (!address || seen.has(key)) return;
+    seen.add(key);
+    list.push(address);
+  });
+  return list;
+}
 
 export default function SendSupplierPoDialog({
   open,
   poId,
   poNumber,
   supplierName,
-  initialEmail,
+  initialEmails,
   onClose,
   onSent,
 }) {
-  const [email, setEmail] = useState(initialEmail || '');
+  const [recipients, setRecipients] = useState([]);
+  const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const hasEmail = Boolean(String(initialEmail || '').trim());
 
   useEffect(() => {
     if (!open) return;
-    setEmail(initialEmail || '');
+    setRecipients(uniqueAddresses(initialEmails));
+    setDraft('');
     setError('');
     setSending(false);
-  }, [open, initialEmail]);
+  }, [open, initialEmails]);
+
+  const addDraft = (current = recipients) => {
+    const address = draft.trim();
+    if (!address) return current;
+    if (!EMAIL_RE.test(address)) {
+      setError('Enter a valid email address.');
+      return null;
+    }
+    setError('');
+    return uniqueAddresses([...current, address]);
+  };
 
   const send = async () => {
-    const address = email.trim();
-    if (!hasEmail && !address) {
-      setError('Enter the supplier email address.');
+    const next = addDraft();
+    if (!next) return;
+    if (!next.length) {
+      setError('Add at least one supplier email address.');
       return;
     }
+    setRecipients(next);
+    setDraft('');
     setSending(true);
     setError('');
     try {
-      const { data } = await procurementAPI.sendToSupplier(poId, hasEmail ? {} : { email: address });
+      const { data } = await procurementAPI.sendToSupplier(poId, { emails: next });
       onSent(data);
     } catch (err) {
       const detail = err?.response?.data?.detail;
@@ -47,34 +80,73 @@ export default function SendSupplierPoDialog({
   };
 
   return (
-    <Dialog open={open} onClose={sending ? undefined : onClose} fullWidth maxWidth="xs">
-      <DialogTitle sx={{ fontWeight: 700 }}>
-        {hasEmail ? 'Send purchase order' : 'Add supplier email'}
-      </DialogTitle>
+    <Dialog open={open} onClose={sending ? undefined : onClose} fullWidth maxWidth="sm">
+      <DialogTitle sx={{ fontWeight: 700 }}>Confirm recipients</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2, lineHeight: 1.6 }}>
-          {hasEmail
-            ? `${poNumber} will be sent as a PDF to ${supplierName || 'the supplier'} at ${initialEmail}. A copy also goes to ${PURCHASE_ORDER_COPIES}.`
-            : `${supplierName || 'This supplier'} has no email address. Add one to send ${poNumber}. It will be saved on the supplier for the next order. A copy also goes to ${PURCHASE_ORDER_COPIES}.`}
+          {`${poNumber || 'This purchase order'} will be sent as a PDF to ${supplierName || 'the supplier'} at every address below. Nothing is sent until you confirm.`}
         </Typography>
-        {!hasEmail && (
+        <Typography variant="caption" sx={{ fontWeight: 700, letterSpacing: 0.4, color: 'text.secondary' }}>
+          SUPPLIER
+        </Typography>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 1, mb: 1.5 }}>
+          {recipients.length ? recipients.map((address) => (
+            <Chip
+              key={address}
+              label={address}
+              onDelete={sending ? undefined : () => setRecipients((current) => current.filter((item) => item !== address))}
+            />
+          )) : (
+            <Typography variant="body2" color="text.secondary">No supplier address yet.</Typography>
+          )}
+        </Box>
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
           <TextField
             autoFocus
             fullWidth
             size="small"
             type="email"
-            label="Supplier email"
+            label="Add another email"
             placeholder="orders@supplier.com"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            value={draft}
+            onChange={(event) => { setDraft(event.target.value); setError(''); }}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter') return;
+              event.preventDefault();
+              const next = addDraft();
+              if (!next) return;
+              setRecipients(next);
+              setDraft('');
+            }}
           />
-        )}
+          <Button
+            variant="outlined"
+            disabled={sending}
+            onClick={() => {
+              const next = addDraft();
+              if (!next) return;
+              setRecipients(next);
+              setDraft('');
+            }}
+            sx={{ textTransform: 'none', mt: 0.25, flexShrink: 0 }}
+          >
+            Add
+          </Button>
+        </Box>
+        <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, letterSpacing: 0.4, color: 'text.secondary', mt: 2 }}>
+          COPY
+        </Typography>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mt: 1 }}>
+          {INTERNAL_COPIES.map((address) => (
+            <Typography key={address} variant="body2">{address}</Typography>
+          ))}
+        </Box>
         {error ? <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert> : null}
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button onClick={onClose} disabled={sending} sx={{ textTransform: 'none' }}>Not now</Button>
         <Button variant="contained" onClick={send} disabled={sending} sx={{ textTransform: 'none', fontWeight: 700 }}>
-          {sending ? 'Sending…' : 'Send PDF'}
+          {sending ? 'Sending…' : 'Confirm and send'}
         </Button>
       </DialogActions>
     </Dialog>

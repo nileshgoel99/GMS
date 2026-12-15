@@ -164,6 +164,11 @@ def build_supplier_dashboard(today=None, supplier_id=None):
         schedule = [_bill_row(bill) for bill in bills_by_supplier.get(getattr(supplier, 'id', None), [])]
         schedule.sort(key=lambda row: (row['due_date'] or '9999-99-99', row['bill_number']))
         balance = sum((Decimal(row['balance_due']) for row in schedule), Decimal('0'))
+        if supplier is not None and hasattr(supplier, 'email_addresses'):
+            addresses = supplier.email_addresses()
+        else:
+            primary = (getattr(supplier, 'email', '') or '').strip()
+            addresses = [primary] if primary else []
         return {
             'id': getattr(supplier, 'id', None),
             'name': supplier.name if supplier else 'Not linked to a supplier',
@@ -171,7 +176,8 @@ def build_supplier_dashboard(today=None, supplier_id=None):
             'country': getattr(supplier, 'country', '') or '',
             'contact_person': getattr(supplier, 'contact_person', '') or '',
             'phone': getattr(supplier, 'phone', '') or '',
-            'email': getattr(supplier, 'email', '') or '',
+            'email': addresses[0] if addresses else '',
+            'emails': addresses,
             'payment_terms': getattr(supplier, 'payment_terms', '') or '',
             'pending_po_count': len(pending),
             'overdue_po_count': sum(1 for row in pending if row['overdue']),
