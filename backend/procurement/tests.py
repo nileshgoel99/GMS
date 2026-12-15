@@ -101,6 +101,13 @@ class SupplierPoEmailApiTests(TestCase):
         raw = boto_client.return_value.send_raw_email.call_args.kwargs['RawMessage']['Data']
         self.assertIn('notifications@weavecore.in', raw)
         self.assertIn('orders@laxmi.example', raw)
+        self.assertIn('Cc: shivangi.jain@jbinternational.co.in, purchase@jbinternational.co.in', raw)
+        destinations = boto_client.return_value.send_raw_email.call_args.kwargs['Destinations']
+        self.assertEqual(destinations, [
+            'orders@laxmi.example',
+            'shivangi.jain@jbinternational.co.in',
+            'purchase@jbinternational.co.in',
+        ])
         self.assertIn('application/pdf', raw)
         self.assertIn('JBI-PO-26-27-901.pdf', raw)
 

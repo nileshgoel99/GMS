@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  Box, Button, Typography, IconButton, Chip, Tooltip,
+  Alert, Box, Button, Typography, IconButton, Chip, Tooltip,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import {
@@ -28,6 +28,8 @@ const asList = (d) => (Array.isArray(d) ? d : d?.results ?? []);
 
 export default function Procurement() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [notice, setNotice] = useState('');
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [viewId, setViewId] = useState(null);
@@ -46,6 +48,13 @@ export default function Procurement() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    const message = location.state?.emailNotice;
+    if (!message) return;
+    setNotice(message);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.state, location.pathname, navigate]);
 
   const handleDelete = async (id) => {
     if (!window.confirm('Delete this purchase order?')) return;
@@ -259,6 +268,9 @@ export default function Procurement() {
 
   return (
     <Box sx={{ p: { xs: 2, sm: 3 }, width: '100%', maxWidth: '100%', minWidth: 0 }}>
+      {notice ? (
+        <Alert severity="success" sx={{ mb: 2 }} onClose={() => setNotice('')}>{notice}</Alert>
+      ) : null}
       <PageHeader
         title="Supplier Purchase Orders"
         subtitle="Raise POs to trim and fabric suppliers with GST breakdown and print-ready layout"

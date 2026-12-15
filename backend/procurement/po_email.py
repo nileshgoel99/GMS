@@ -14,6 +14,13 @@ from orders.dispatch_digest import DispatchEmailError
 from .po_pdf import build_supplier_po_pdf
 
 
+# Internal copies on every supplier purchase-order email.
+PURCHASE_ORDER_COPIES = (
+    'shivangi.jain@jbinternational.co.in',
+    'purchase@jbinternational.co.in',
+)
+
+
 def supplier_email_address(po):
     if po.supplier_id and (po.supplier.email or '').strip():
         return po.supplier.email.strip()
@@ -85,9 +92,12 @@ def send_supplier_po(po, email=None):
         '</div>'
     )
     message = MIMEMultipart('mixed')
+    copies = [copy for copy in PURCHASE_ORDER_COPIES if copy.lower() != address.lower()]
     message['Subject'] = f'Purchase order {po.po_number}'
     message['From'] = f'{company_name} <{from_email}>'
     message['To'] = address
+    if copies:
+        message['Cc'] = ', '.join(copies)
     body = MIMEMultipart('alternative')
     body.attach(MIMEText(text, 'plain', 'utf-8'))
     body.attach(MIMEText(html, 'html', 'utf-8'))
@@ -108,7 +118,7 @@ def send_supplier_po(po, email=None):
     try:
         response = client.send_raw_email(
             Source=from_email,
-            Destinations=[address],
+            Destinations=[address, *copies],
             RawMessage={'Data': message.as_string()},
         )
     except ClientError as exc:
@@ -120,6 +130,7 @@ def send_supplier_po(po, email=None):
     return {
         'po_number': po.po_number,
         'email': address,
+        'copies': copies,
         'from_email': from_email,
         'message_id': response.get('MessageId', ''),
     }

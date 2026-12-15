@@ -4,6 +4,8 @@ import {
 } from '@mui/material';
 import { procurementAPI } from '../../services/api';
 
+const PURCHASE_ORDER_COPIES = 'shivangi.jain@jbinternational.co.in and purchase@jbinternational.co.in';
+
 export default function SendSupplierPoDialog({
   open,
   poId,
@@ -52,8 +54,8 @@ export default function SendSupplierPoDialog({
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2, lineHeight: 1.6 }}>
           {hasEmail
-            ? `${poNumber} will be sent as a PDF to ${supplierName || 'the supplier'} at ${initialEmail}.`
-            : `${supplierName || 'This supplier'} has no email address. Add one to send ${poNumber}. It will be saved on the supplier for the next order.`}
+            ? `${poNumber} will be sent as a PDF to ${supplierName || 'the supplier'} at ${initialEmail}. A copy also goes to ${PURCHASE_ORDER_COPIES}.`
+            : `${supplierName || 'This supplier'} has no email address. Add one to send ${poNumber}. It will be saved on the supplier for the next order. A copy also goes to ${PURCHASE_ORDER_COPIES}.`}
         </Typography>
         {!hasEmail && (
           <TextField
