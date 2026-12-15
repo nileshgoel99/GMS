@@ -32,6 +32,7 @@ import TrimsLibraryPage from './pages/TrimsLibraryPage';
 import PricingStudioPage from './pages/PricingStudioPage';
 import PricingStudioEditorPage from './pages/PricingStudioEditorPage';
 import SuppliersPage from './pages/SuppliersPage';
+import SupplierDashboardPage from './pages/SupplierDashboardPage';
 import CompanyPage from './pages/CompanyPage';
 import BuyerPOs from './pages/BuyerPOs';
 import BuyerPOEditorPage from './pages/BuyerPOEditorPage';
@@ -76,6 +77,7 @@ const router = createBrowserRouter([
       { path: 'trims', element: <TrimsLibraryPage /> },
       { path: 'pricing/:id', element: <PricingStudioEditorPage /> },
       { path: 'pricing', element: <PricingStudioPage /> },
+      { path: 'suppliers/:id/dashboard', element: <SupplierDashboardPage /> },
       { path: 'suppliers', element: <SuppliersPage /> },
       { path: 'inventory', element: <Inventory /> },
       { path: 'sales/:id', element: <SalesEntryEditorPage /> },

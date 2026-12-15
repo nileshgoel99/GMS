@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Box, Button, Typography, TextField, IconButton, Chip, Tooltip,
 } from '@mui/material';
@@ -13,6 +14,7 @@ import { suppliersAPI } from '../services/api';
 const asList = (d) => (Array.isArray(d) ? d : d?.results ?? []);
 
 export default function SuppliersPage() {
+  const navigate = useNavigate();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -186,9 +188,19 @@ export default function SuppliersPage() {
       ),
     },
     {
-      field: 'actions', headerName: '', width: 100, sortable: false, align: 'center', headerAlign: 'center',
-      renderCell: (p) => cell('center',
-        <Box sx={{ display: 'flex', gap: 0.5 }}>
+      field: 'actions', headerName: '', width: 196, sortable: false, align: 'right', headerAlign: 'right',
+      renderCell: (p) => cell('right',
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
+          <Button
+            size="small"
+            onClick={(event) => {
+              event.stopPropagation();
+              navigate(`/suppliers/${p.row.id}/dashboard`);
+            }}
+            sx={{ textTransform: 'none', fontWeight: 700, minWidth: 0, px: 0.75, fontSize: '0.78rem' }}
+          >
+            Dashboard
+          </Button>
           <Tooltip title="Edit"><IconButton size="small" onClick={() => openEdit(p.row)}><Edit fontSize="small" /></IconButton></Tooltip>
           <Tooltip title="Delete"><IconButton size="small" color="error" onClick={() => handleDelete(p.row.id)}><Delete fontSize="small" /></IconButton></Tooltip>
         </Box>
@@ -201,11 +213,11 @@ export default function SuppliersPage() {
       <PageHeader
         title="Suppliers"
         subtitle="Manage trim and material suppliers — domestic and international"
-        actions={
+        actions={(
           <Button startIcon={<Add />} variant="contained" onClick={openNew} sx={{ fontWeight: 700, textTransform: 'none', borderRadius: 1.5 }}>
             Add Supplier
           </Button>
-        }
+        )}
       />
 
       <Box sx={{ mb: 2 }}>

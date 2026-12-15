@@ -387,6 +387,9 @@ const Layout = ({ children }) => {
         title: params.get('mode') === 'fabric' ? 'Raise Fabric PO' : 'Raise Trim PO',
       };
     }
+    if (/^\/suppliers\/[^/]+\/dashboard$/.test(location.pathname)) {
+      return { title: 'Supplier dashboard' };
+    }
     if (location.pathname.startsWith('/pricing')) {
       return { title: location.pathname === '/pricing' ? 'Pricing Studio' : 'Pricing sheet' };
     }
