@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  Box, Button, Chip, Paper, Stack,
+  Box, Button, Chip, Link, Paper, Stack,
   Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
@@ -87,7 +87,35 @@ const SummaryCard = ({ label, value, detail, tone = 'primary' }) => (
   </Paper>
 );
 
-const LineTable = ({ lines, isAdmin, markingId, onMark }) => (
+const PurchaseEntryLinks = ({ entries, onOpen }) => {
+  if (!entries?.length) return null;
+  return (
+    <Stack spacing={0.15} sx={{ mt: 0.35, alignItems: 'flex-start' }}>
+      {entries.map((entry) => (
+        <Link
+          key={entry.id}
+          component="button"
+          type="button"
+          underline="hover"
+          title={`${entry.internal_ref || entry.bill_number} · ${formatDateDisplay(entry.bill_date)}`}
+          onClick={() => onOpen(entry.id)}
+          sx={{
+            fontSize: '0.72rem',
+            fontWeight: 650,
+            lineHeight: 1.35,
+            textAlign: 'left',
+            maxWidth: 280,
+          }}
+        >
+          {entry.bill_number}
+          {entry.quantity ? ` · ${qty(entry.quantity)} ${entry.unit || ''}`.trim() : ''}
+        </Link>
+      ))}
+    </Stack>
+  );
+};
+
+const LineTable = ({ lines, isAdmin, markingId, onMark, onOpenPurchase }) => (
   <Table size="small" sx={{ minWidth: 640, '& td, & th': { borderColor: slate[100], py: 0.85 }, '& td.font-numeric': { whiteSpace: 'nowrap' } }}>
     <TableHead>
       <TableRow>
@@ -109,6 +137,7 @@ const LineTable = ({ lines, isAdmin, markingId, onMark }) => (
                   {qty(line.quantity_closed_without_stock)} {line.unit} marked received, not added to stock
                 </Typography>
               ) : null}
+              <PurchaseEntryLinks entries={line.purchase_entries} onOpen={onOpenPurchase} />
             </TableCell>
             <TableCell className="font-numeric" sx={{ fontSize: '0.84rem' }}>{qty(line.quantity_ordered)} {line.unit}</TableCell>
             <TableCell className="font-numeric" sx={{ fontSize: '0.84rem' }}>{qty(line.quantity_received)} {line.unit}</TableCell>
@@ -134,7 +163,7 @@ const LineTable = ({ lines, isAdmin, markingId, onMark }) => (
   </Table>
 );
 
-const OrderCard = ({ po, onOpen, isAdmin, markingId, onMark }) => (
+const OrderCard = ({ po, onOpen, onOpenPurchase, isAdmin, markingId, onMark }) => (
   <Paper
     elevation={0}
     sx={{
@@ -171,7 +200,13 @@ const OrderCard = ({ po, onOpen, isAdmin, markingId, onMark }) => (
 
     <Box sx={{ mt: 1.5, overflowX: 'auto' }}>
       {po.lines.length ? (
-        <LineTable lines={po.lines} isAdmin={isAdmin && PENDING.has(po.status)} markingId={markingId} onMark={onMark} />
+        <LineTable
+          lines={po.lines}
+          isAdmin={isAdmin && PENDING.has(po.status)}
+          markingId={markingId}
+          onMark={onMark}
+          onOpenPurchase={onOpenPurchase}
+        />
       ) : (
         <Typography variant="body2" color="text.secondary">No lines on this purchase order.</Typography>
       )}
@@ -364,6 +399,7 @@ export default function SupplierDashboardPage() {
                     markingId={markingId}
                     onMark={markReceived}
                     onOpen={(poId) => navigate(`/procurement/${poId}`)}
+                    onOpenPurchase={(billId) => navigate(`/purchase-bills/${billId}`)}
                   />
                 ))}
               </Stack>
@@ -379,7 +415,12 @@ export default function SupplierDashboardPage() {
               <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>Drafts</Typography>
               <Stack spacing={1.5}>
                 {drafts.map((po) => (
-                  <OrderCard key={po.id} po={po} onOpen={(poId) => navigate(`/procurement/${poId}`)} />
+                  <OrderCard
+                    key={po.id}
+                    po={po}
+                    onOpen={(poId) => navigate(`/procurement/${poId}`)}
+                    onOpenPurchase={(billId) => navigate(`/purchase-bills/${billId}`)}
+                  />
                 ))}
               </Stack>
             </Box>

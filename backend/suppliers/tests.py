@@ -7,7 +7,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import Role
 from inventory.models import InventoryItem, InventoryLog
-from procurement.models import PurchaseBill, PurchaseOrder, PurchaseOrderItem
+from procurement.models import PurchaseBill, PurchaseBillLine, PurchaseOrder, PurchaseOrderItem
 from suppliers.dashboard import build_supplier_dashboard
 from suppliers.models import Supplier
 
@@ -81,7 +81,55 @@ class SupplierDashboardTests(TestCase):
         self.assertEqual(zipper['quantity_ordered'], '10.00')
         self.assertEqual(zipper['quantity_received'], '4.00')
         self.assertEqual(zipper['quantity_pending'], '6.00')
+        self.assertEqual(zipper['purchase_entries'], [])
         self.assertEqual(len(order['bills']), 1)
+
+    def test_a_received_line_lists_each_purchase_entry(self):
+        supplier = Supplier.objects.create(name='Laxmi Enterprise', country='India')
+        po = PurchaseOrder.objects.create(
+            po_number='JBI/PO/BILLED',
+            supplier=supplier,
+            vendor_name='Laxmi Enterprise',
+            order_date=date(2026, 11, 1),
+            expected_delivery_date=date(2026, 12, 20),
+            status='PARTIAL',
+            total_amount=Decimal('100.00'),
+        )
+        zipper = PurchaseOrderItem.objects.create(
+            po=po, serial_no=1, particulars='Zipper',
+            quantity_ordered=Decimal('10'), quantity_received=Decimal('6'), unit='PCS',
+        )
+        PurchaseOrderItem.objects.create(
+            po=po, serial_no=2, particulars='Tape',
+            quantity_ordered=Decimal('5'), quantity_received=Decimal('0'), unit='MTR',
+        )
+        first = PurchaseBill.objects.create(
+            internal_ref='PB-21', bill_number='INV-21', supplier=supplier, purchase_order=po,
+            supplier_name='Laxmi Enterprise', bill_date=date(2026, 11, 10), status='DUE',
+            total_amount=Decimal('40.00'),
+        )
+        second = PurchaseBill.objects.create(
+            internal_ref='PB-22', bill_number='INV-22', supplier=supplier, purchase_order=po,
+            supplier_name='Laxmi Enterprise', bill_date=date(2026, 11, 18), status='PAID',
+            total_amount=Decimal('20.00'),
+        )
+        cancelled = PurchaseBill.objects.create(
+            internal_ref='PB-23', bill_number='INV-23', supplier=supplier, purchase_order=po,
+            supplier_name='Laxmi Enterprise', bill_date=date(2026, 11, 12), status='CANCELLED',
+            total_amount=Decimal('10.00'),
+        )
+        PurchaseBillLine.objects.create(bill=first, po_item=zipper, quantity_billed=Decimal('4'), unit='PCS')
+        PurchaseBillLine.objects.create(bill=second, po_item=zipper, quantity_billed=Decimal('2'), unit='PCS')
+        PurchaseBillLine.objects.create(bill=cancelled, po_item=zipper, quantity_billed=Decimal('1'), unit='PCS')
+
+        payload = build_supplier_dashboard(date(2026, 12, 15), supplier_id=supplier.id)
+        lines = payload['supplier']['purchase_orders'][0]['lines']
+        entries = lines[0]['purchase_entries']
+        self.assertEqual(
+            [(entry['bill_number'], entry['quantity'], entry['id']) for entry in entries],
+            [('INV-21', '4.00', first.id), ('INV-22', '2.00', second.id)],
+        )
+        self.assertEqual(lines[1]['purchase_entries'], [])
 
     def test_one_supplier_leaves_out_everyone_else(self):
         laxmi = Supplier.objects.create(name='Laxmi Enterprise', country='India')

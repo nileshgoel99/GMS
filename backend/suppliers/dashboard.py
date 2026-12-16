@@ -63,6 +63,34 @@ def _bill_row(bill):
     }
 
 
+def _purchase_entries(line):
+    """Purchase bills that recorded a receipt of this line. Drafts and cancellations are omitted."""
+    grouped = {}
+    for bill_line in line.bill_lines.all():
+        bill = bill_line.bill
+        if bill is None or bill.status in ('CANCELLED', 'DRAFT'):
+            continue
+        billed = Decimal(bill_line.quantity_billed or 0)
+        if billed <= 0:
+            continue
+        row = grouped.get(bill.id)
+        if row is None:
+            grouped[bill.id] = {
+                'id': bill.id,
+                'bill_number': (bill.bill_number or '').strip() or bill.internal_ref,
+                'internal_ref': bill.internal_ref,
+                'bill_date': _iso(bill.bill_date),
+                'quantity': billed,
+                'unit': (bill_line.unit or line.unit or '').strip(),
+            }
+        else:
+            row['quantity'] += billed
+    entries = sorted(grouped.values(), key=lambda row: (row['bill_date'] or '', row['id']))
+    for row in entries:
+        row['quantity'] = _qty(row['quantity'])
+    return entries
+
+
 def _line_row(line):
     ordered = Decimal(line.quantity_ordered or 0)
     received = Decimal(line.quantity_received or 0)
@@ -77,6 +105,7 @@ def _line_row(line):
         'quantity_received': _qty(received),
         'quantity_pending': _qty(pending),
         'quantity_closed_without_stock': _qty(line.quantity_closed_without_stock or 0),
+        'purchase_entries': _purchase_entries(line),
     }
 
 
@@ -161,6 +190,7 @@ def build_supplier_dashboard(today=None, supplier_id=None):
         .select_related('supplier')
         .prefetch_related(
             'items__trim',
+            'items__bill_lines__bill',
             Prefetch('bills', queryset=open_bills()),
             Prefetch('linked_bills', queryset=open_bills()),
         )
