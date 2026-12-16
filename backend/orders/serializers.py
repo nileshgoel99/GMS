@@ -765,6 +765,21 @@ def _legacy_carton_from_boxes(boxes):
     }
 
 
+def clean_zipper_length(raw):
+    """Keep a zipper length with at most one decimal place, such as 18.5."""
+    text = ''.join(ch for ch in str(raw or '') if ch.isdigit() or ch == '.')
+    if not text:
+        return ''
+    if '.' in text:
+        whole, frac = text.split('.', 1)
+        whole = ''.join(ch for ch in whole if ch.isdigit())[:3]
+        frac = ''.join(ch for ch in frac if ch.isdigit())[:1]
+        if not frac:
+            return whole
+        return f'{whole or "0"}.{frac}'
+    return text[:3]
+
+
 def _carton_boxes_from_instance(instance):
     boxes = instance.carton_boxes or []
     if not boxes and (instance.pcs_per_carton or instance.carton_ply or instance.carton_dimensions):
@@ -919,8 +934,9 @@ class IndentSerializer(serializers.ModelSerializer):
     def validate_zipper_sizes(self, value):
         """Keep zipper length per PI line and garment size.
 
-        Shape: {"13": {"L": "18", "M": "20"}}. A bare string value is ignored
-        so an older flattened payload cannot wipe the size it belonged to.
+        Shape: {"13": {"L": "18.5", "M": "20", "unit": "CMS"}}. A bare string
+        value is ignored so an older flattened payload cannot wipe the size
+        it belonged to. Lengths keep at most one decimal place.
         """
         if value in (None, ''):
             return {}
@@ -941,9 +957,9 @@ class IndentSerializer(serializers.ModelSerializer):
                 if isinstance(raw, dict) or str(size or '').strip().lower() == 'unit':
                     continue
                 label = str(size or '').strip()
-                digits = ''.join(ch for ch in str(raw or '') if ch.isdigit())[:3]
-                if label and digits:
-                    row[label] = digits
+                length = clean_zipper_length(raw)
+                if label and length:
+                    row[label] = length
             cleaned[line_id] = row
         return cleaned
 

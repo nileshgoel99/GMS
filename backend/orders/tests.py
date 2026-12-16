@@ -14,6 +14,7 @@ from orders.dispatch_digest import buyer_pos_due_for_dispatch, render_dispatch_d
 from orders.monthly_receipts import clear_usd_inr_cache, monthly_order_receipts, usd_inr_rate
 from customers.models import Customer
 from orders.models import BuyerPO, BuyerPOLine, DispatchEmailLog, ProformaInvoice
+from orders.serializers import IndentSerializer
 
 
 class DispatchDigestTests(TestCase):
@@ -312,3 +313,14 @@ class BuyerPoTaxTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn('include_tax', response.data)
+
+
+class ZipperLengthTests(TestCase):
+    def test_zipper_length_keeps_one_decimal(self):
+        cleaned = IndentSerializer().validate_zipper_sizes({
+            '13': {'L': '18.5', 'M': '18.59', 'S': '20', 'unit': 'CMS'},
+        })
+        self.assertEqual(cleaned['13']['L'], '18.5')
+        self.assertEqual(cleaned['13']['M'], '18.5')
+        self.assertEqual(cleaned['13']['S'], '20')
+        self.assertEqual(cleaned['13']['unit'], 'CMS')

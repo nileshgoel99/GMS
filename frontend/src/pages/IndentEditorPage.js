@@ -1013,6 +1013,18 @@ const zipperUnitOf = (row) => (row?.unit === 'INCH' ? 'INCH' : 'CMS');
 
 const zipperUnitLabel = (unit) => (unit === 'INCH' ? 'Inches' : 'CMS');
 
+/** Whole centimetres or inches, plus one decimal, such as 18.5. */
+const cleanZipperLength = (raw, typing = false) => {
+  const text = String(raw ?? '').replace(/[^\d.]/g, '');
+  if (!text) return '';
+  const dot = text.indexOf('.');
+  if (dot === -1) return text.slice(0, 3);
+  const whole = text.slice(0, dot).slice(0, 3);
+  const frac = text.slice(dot + 1).replace(/\./g, '').slice(0, 1);
+  if (!frac) return typing ? `${whole}.` : whole;
+  return `${whole || '0'}.${frac}`;
+};
+
 const zipperSizesFromApi = (value) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const perLine = {};
@@ -2294,7 +2306,7 @@ export default function IndentEditorPage() {
               const current = zipperSizes[String(row.id)] || {};
               const cleaned = { unit: zipperUnitOf(current) };
               sizeTable.sizes.forEach((column) => {
-                const value = String(current[column.key] || zipperLengthForColumn(current, column) || '').replace(/\D/g, '').slice(0, 3);
+                const value = cleanZipperLength(current[column.key] || zipperLengthForColumn(current, column) || '');
                 if (value) cleaned[column.key] = value;
               });
               return [String(row.id), cleaned];
@@ -2664,7 +2676,7 @@ export default function IndentEditorPage() {
                                   fontWeight: 800,
                                   fontSize: '0.68rem',
                                   whiteSpace: 'nowrap',
-                                  minWidth: column.productCode ? 72 : (sizeTable.rows.some((row) => lineHasZipper(zipperSizes, row.id)) ? 56 : 40),
+                                  minWidth: column.productCode ? 72 : (sizeTable.rows.some((row) => lineHasZipper(zipperSizes, row.id)) ? 68 : 40),
                                   px: 0.75,
                                   py: 0.75,
                                   bgcolor: '#eef2ff',
@@ -2804,16 +2816,16 @@ export default function IndentEditorPage() {
                                     <TextField
                                       value={zipperSizes[String(row.id)]?.[column.key] || ''}
                                       onChange={(e) => {
-                                        const next = e.target.value.replace(/\D/g, '').slice(0, 3);
+                                        const next = cleanZipperLength(e.target.value, true);
                                         setZipperSizes((prev) => ({
                                           ...prev,
                                           [String(row.id)]: { ...(prev[String(row.id)] || {}), [column.key]: next },
                                         }));
                                       }}
-                                      placeholder="000"
-                                      inputProps={{ maxLength: 3, inputMode: 'numeric', 'aria-label': `Zipper size for ${row.color} ${column.label}` }}
+                                      placeholder="18.5"
+                                      inputProps={{ maxLength: 5, inputMode: 'decimal', 'aria-label': `Zipper size for ${row.color} ${column.label}` }}
                                       sx={{
-                                        width: 44,
+                                        width: 58,
                                         '& .MuiInputBase-root': { height: 26, borderRadius: 0.75 },
                                         '& .MuiInputBase-input': {
                                           p: '2px 4px',
