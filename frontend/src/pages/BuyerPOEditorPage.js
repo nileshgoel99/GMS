@@ -127,6 +127,9 @@ const emptyForm = () => ({
   overall_discount: '',
   overall_discount_amount: '',
   advance_received: '',
+  include_tax: false,
+  tax_kind: '',
+  tax_percent: '',
   pi_ref: '',
   pi: null,
   pi_stale: false,
@@ -177,6 +180,15 @@ const poCurrency = (currency) => {
   const code = String(currency || 'USD').trim().toUpperCase();
   return BUYER_PO_CURRENCIES.includes(code) ? code : 'USD';
 };
+
+const buyerTaxKind = (country) => {
+  const name = String(country || '').trim().toLowerCase();
+  if (name === 'india' || name === 'republic of india' || name === 'in') return 'GST';
+  if (name === 'australia' || name === 'commonwealth of australia' || name === 'au') return 'VAT';
+  return '';
+};
+
+const defaultTaxPercent = (kind) => (kind === 'VAT' ? '10' : kind === 'GST' ? '5' : '');
 
 const fmtMoney = (n, ccy = 'USD') =>
   n == null ? '—' : `${poCurrency(ccy)} ${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -1091,6 +1103,7 @@ const discountFieldSx = (theme) => ({
 function SummaryBar({
   lines, currency, overallDiscount, overallDiscountAmount, advanceReceived,
   onOverallDiscount, onOverallDiscountAmount, onAdvanceReceived,
+  taxKind, includeTax, taxPercent, onIncludeTax, onTaxPercent,
 }) {
   const theme = useTheme();
   const totalQty = lines.reduce((s, l) => s + lineQty(l), 0);
@@ -1101,6 +1114,9 @@ function SummaryBar({
   const flatOff = Math.min(Math.max(parseFloat(overallDiscountAmount) || 0, 0), afterPercent);
   const totalAmt = afterPercent - flatOff;
   const hasDiscount = discPct > 0 || flatOff > 0;
+  const taxPct = includeTax ? Math.min(Math.max(parseFloat(taxPercent) || 0, 0), 100) : 0;
+  const taxAmt = totalAmt * taxPct / 100;
+  const grandTotal = totalAmt + taxAmt;
   const fabricCount = lines.filter(isFabricLine).length;
   const garmentCount = lines.length - fabricCount;
   const qtyUnit = fabricCount && !garmentCount ? 'mtrs' : (!fabricCount ? 'pcs' : 'qty');
@@ -1176,6 +1192,43 @@ function SummaryBar({
         </Typography>
       </Box>
 
+      {taxKind ? (
+        <Box sx={{ flex: '3 1 240px', bgcolor: '#1e293b', p: 2.5, display: 'flex', flexDirection: 'column', alignItems: 'center', borderRight: `1px solid ${alpha('#fff', 0.06)}` }}>
+          <FormControlLabel
+            control={(
+              <Switch
+                size="small"
+                checked={Boolean(includeTax)}
+                onChange={(event) => onIncludeTax(event.target.checked)}
+                sx={{ '& .MuiSwitch-switchBase.Mui-checked': { color: '#f8fafc' }, '& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track': { bgcolor: theme.palette.primary.light } }}
+              />
+            )}
+            label={(
+              <Typography sx={{ fontSize: '0.65rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.12em', color: '#94a3b8' }}>
+                {`Include ${taxKind}`}
+              </Typography>
+            )}
+            sx={{ m: 0, mb: 0.75 }}
+          />
+          <TextField
+            size="small"
+            type="number"
+            value={taxPercent}
+            onChange={(e) => onTaxPercent(e.target.value)}
+            disabled={!includeTax}
+            placeholder={defaultTaxPercent(taxKind)}
+            inputProps={{ min: 0, max: 100, step: '0.01' }}
+            InputProps={{
+              endAdornment: <InputAdornment position="end"><Typography sx={{ color: alpha('#fff', 0.55), fontSize: '0.85rem', fontWeight: 700 }}>%</Typography></InputAdornment>,
+            }}
+            sx={discountFieldSx(theme)}
+          />
+          <Typography sx={{ mt: 0.75, fontSize: '0.72rem', color: '#94a3b8', fontVariantNumeric: 'tabular-nums', textAlign: 'center' }}>
+            {includeTax && taxPct > 0 ? `+ ${fmtMoney(taxAmt, ccy)} on the discounted value` : `${taxKind} is added only when this is on`}
+          </Typography>
+        </Box>
+      ) : null}
+
       <Box sx={{ flex: '2 1 180px', bgcolor: '#1e293b', p: 2.5, display: 'flex', flexDirection: 'column', alignItems: 'center', borderRight: `1px solid ${alpha('#fff', 0.06)}` }}>
         <Typography sx={{ fontSize: '0.65rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.12em', color: '#94a3b8', mb: 0.75 }}>
           Advance Received
@@ -1199,14 +1252,19 @@ function SummaryBar({
         <Typography sx={{ fontSize: '0.65rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.12em', color: '#94a3b8', mb: 0.75 }}>
           Order Value
         </Typography>
-        {hasDiscount && (
+        {(hasDiscount || taxPct > 0) && (
           <Typography sx={{ fontSize: '0.75rem', color: '#94a3b8', textDecoration: 'line-through', fontVariantNumeric: 'tabular-nums', mb: 0.4 }}>
-            {fmtMoney(subtotal, ccy)}
+            {fmtMoney(taxPct > 0 ? totalAmt : subtotal, ccy)}
           </Typography>
         )}
         <Typography sx={{ fontWeight: 900, fontSize: '1.75rem', fontVariantNumeric: 'tabular-nums', color: theme.palette.primary.light, lineHeight: 1 }}>
-          {fmtMoney(totalAmt, ccy)}
+          {fmtMoney(grandTotal, ccy)}
         </Typography>
+        {taxPct > 0 && (
+          <Typography sx={{ mt: 0.6, fontSize: '0.72rem', color: '#94a3b8' }}>
+            {`Includes ${taxKind} ${taxPct}%`}
+          </Typography>
+        )}
       </Box>
     </Box>
   );
@@ -1334,6 +1392,9 @@ export default function BuyerPOEditorPage() {
           overall_discount: po.overall_discount != null && po.overall_discount !== '' ? String(po.overall_discount) : '',
           overall_discount_amount: po.overall_discount_amount != null && po.overall_discount_amount !== '' ? String(po.overall_discount_amount) : '',
           advance_received: po.advance_received != null && po.advance_received !== '' ? String(po.advance_received) : '',
+          include_tax: Boolean(po.include_tax),
+          tax_kind: po.tax_kind || '',
+          tax_percent: po.tax_percent != null && po.tax_percent !== '' ? String(po.tax_percent) : '',
           pi_ref:          po.pi_ref || '',
           pi:              po.pi || null,
           pi_stale:        Boolean(po.pi_stale),
@@ -1439,6 +1500,12 @@ export default function BuyerPOEditorPage() {
     if (Number.isNaN(advance) || advance < 0) {
       return alert('Advance received cannot be negative.');
     }
+    const selectedForTax = customers.find((c) => c.id === formData.customer);
+    const taxKind = buyerTaxKind(selectedForTax?.country) || (formData.include_tax ? formData.tax_kind : '');
+    const taxPct = formData.tax_percent === '' ? NaN : parseFloat(formData.tax_percent);
+    if (formData.include_tax && taxKind && (Number.isNaN(taxPct) || taxPct <= 0 || taxPct > 100)) {
+      return alert(`Enter the ${taxKind} percent.`);
+    }
 
     const payload = {
       ...formData,
@@ -1450,6 +1517,8 @@ export default function BuyerPOEditorPage() {
       overall_discount:  formData.overall_discount !== '' ? parseFloat(formData.overall_discount) : null,
       overall_discount_amount: formData.overall_discount_amount !== '' ? parseFloat(formData.overall_discount_amount) : null,
       advance_received: advance,
+      include_tax: Boolean(taxKind && formData.include_tax),
+      tax_percent: taxKind && formData.include_tax ? taxPct : null,
       lines: lines.map((l) => {
         const fabric = isFabricLine(l);
         return {
@@ -1795,14 +1864,22 @@ export default function BuyerPOEditorPage() {
                   onChange={(e) => {
                       const cust = customers.find((c) => c.id === e.target.value);
                       const derivedAddress = formatCustomerAddress(cust);
-                      setFormData((f) => ({
-                        ...f,
-                        customer: e.target.value,
-                        buyer_name: cust ? (cust.company_legal_name || f.buyer_name) : f.buyer_name,
-                        buyer_contact: cust?.primary_contact_name || f.buyer_contact,
-                        buyer_address: cust ? (derivedAddress || f.buyer_address) : f.buyer_address,
-                        ...(f.add_ship_to ? {} : applyShipTo('', cust)),
-                      }));
+                      const nextKind = buyerTaxKind(cust?.country);
+                      setFormData((f) => {
+                        const current = customers.find((c) => c.id === f.customer);
+                        const sameKind = nextKind && nextKind === (buyerTaxKind(current?.country) || f.tax_kind);
+                        return {
+                          ...f,
+                          customer: e.target.value,
+                          buyer_name: cust ? (cust.company_legal_name || f.buyer_name) : f.buyer_name,
+                          buyer_contact: cust?.primary_contact_name || f.buyer_contact,
+                          buyer_address: cust ? (derivedAddress || f.buyer_address) : f.buyer_address,
+                          include_tax: sameKind ? f.include_tax : false,
+                          tax_kind: nextKind,
+                          tax_percent: sameKind ? f.tax_percent : '',
+                          ...(f.add_ship_to ? {} : applyShipTo('', cust)),
+                        };
+                      });
                     }}
                   sx={fieldSx}
                 >
@@ -2006,6 +2083,19 @@ export default function BuyerPOEditorPage() {
             onOverallDiscountAmount={(val) => setField('overall_discount_amount', val)}
             advanceReceived={formData.advance_received}
             onAdvanceReceived={(val) => setField('advance_received', val)}
+            taxKind={buyerTaxKind(customers.find((c) => c.id === formData.customer)?.country) || (formData.include_tax ? formData.tax_kind : '')}
+            includeTax={formData.include_tax}
+            taxPercent={formData.tax_percent}
+            onIncludeTax={(checked) => {
+              const kind = buyerTaxKind(customers.find((c) => c.id === formData.customer)?.country) || formData.tax_kind;
+              setFormData((f) => ({
+                ...f,
+                include_tax: checked,
+                tax_kind: kind,
+                tax_percent: checked && !String(f.tax_percent || '').trim() ? defaultTaxPercent(kind) : f.tax_percent,
+              }));
+            }}
+            onTaxPercent={(val) => setField('tax_percent', val)}
           />
         </Box>
       </Collapse>

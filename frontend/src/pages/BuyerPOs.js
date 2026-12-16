@@ -360,11 +360,24 @@ export function BuyerPoDetailDialog({ poId, onClose, onEdit, onGeneratePI, onCre
                     {fmtMoney(po.advance_received || 0, po.currency)}
                   </Typography>
                 </Box>
+                {po.include_tax && Number(po.tax_percent) > 0 && (
+                  <Box sx={{ textAlign: 'right' }}>
+                    <Typography sx={{ fontSize: '0.62rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.1em', color: alpha('#fff', 0.4), mb: 0.3 }}>{po.tax_kind || 'Tax'}</Typography>
+                    <Typography sx={{ fontWeight: 800, fontSize: '1.15rem', color: '#f8fafc', fontVariantNumeric: 'tabular-nums' }}>
+                      {`${Number(po.tax_percent)}%`}
+                    </Typography>
+                  </Box>
+                )}
                 <Box sx={{ textAlign: 'right' }}>
                   <Typography sx={{ fontSize: '0.62rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.1em', color: alpha('#fff', 0.4), mb: 0.3 }}>Order Value</Typography>
                   <Typography sx={{ fontWeight: 900, fontSize: '1.5rem', color: theme.palette.primary.light, fontVariantNumeric: 'tabular-nums' }}>
                     {fmtMoney(po.total_value, po.currency)}
                   </Typography>
+                  {po.include_tax && Number(po.tax_percent) > 0 && (
+                    <Typography sx={{ fontSize: '0.68rem', color: alpha('#fff', 0.55), mt: 0.3 }}>
+                      {`Includes ${po.tax_kind || 'tax'} ${Number(po.tax_percent)}%`}
+                    </Typography>
+                  )}
                 </Box>
               </Box>
 
@@ -664,9 +677,16 @@ export default function BuyerPOs() {
       align: 'right',
       headerAlign: 'right',
       renderCell: (p) => cell('right',
-        <Typography sx={{ fontWeight: 700, fontSize: '0.875rem', fontVariantNumeric: 'tabular-nums', color: theme.palette.primary.dark }}>
-          {fmtMoney(p.value, p.row.currency || 'USD')}
-        </Typography>
+        <Box sx={{ textAlign: 'right' }}>
+          <Typography sx={{ fontWeight: 700, fontSize: '0.875rem', fontVariantNumeric: 'tabular-nums', color: theme.palette.primary.dark }}>
+            {fmtMoney(p.value, p.row.currency || 'USD')}
+          </Typography>
+          {p.row.include_tax && Number(p.row.tax_percent) > 0 && (
+            <Typography sx={{ fontSize: '0.68rem', color: slate[500], lineHeight: 1.2 }}>
+              {`${p.row.tax_kind || 'Tax'} ${Number(p.row.tax_percent)}%`}
+            </Typography>
+          )}
+        </Box>
       ),
     },
     {

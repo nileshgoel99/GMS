@@ -422,6 +422,23 @@ class BuyerPO(models.Model):
         default=0,
         help_text='Advance already received against this buyer PO',
     )
+    include_tax = models.BooleanField(
+        default=False,
+        help_text='Add GST for an Indian client or VAT for an Australian client',
+    )
+    tax_kind = models.CharField(
+        max_length=8,
+        blank=True,
+        default='',
+        help_text='GST or VAT, set from the client country when tax is included',
+    )
+    tax_percent = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text='GST or VAT percent added after discounts',
+    )
 
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='RECEIVED')
     notes = models.TextField(blank=True, default='')

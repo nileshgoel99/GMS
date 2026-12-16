@@ -12,6 +12,7 @@ from botocore.exceptions import ClientError
 
 from orders.dispatch_digest import buyer_pos_due_for_dispatch, render_dispatch_digest
 from orders.monthly_receipts import clear_usd_inr_cache, monthly_order_receipts, usd_inr_rate
+from customers.models import Customer
 from orders.models import BuyerPO, BuyerPOLine, DispatchEmailLog, ProformaInvoice
 
 
@@ -244,3 +245,70 @@ class MonthlyOrderReceiptTests(TestCase):
         self.assertEqual(len(allowed.data['months']), 12)
         self.assertEqual(allowed.data['currency'], 'USD')
         self.assertEqual(allowed.data['rate']['rate'], '92.29')
+
+
+class BuyerPoTaxTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        user = get_user_model().objects.create_superuser('po-tax', 'tax@example.com', 'secret')
+        self.client.force_authenticate(user)
+        self.india = Customer.objects.create(
+            customer_code='IND',
+            company_legal_name='Delhi Buyer',
+            country='India',
+        )
+        self.australia = Customer.objects.create(
+            customer_code='AUS',
+            company_legal_name='Sydney Buyer',
+            country='Australia',
+        )
+        self.italy = Customer.objects.create(
+            customer_code='ITA',
+            company_legal_name='Milan Buyer',
+            country='Italy',
+        )
+
+    def _payload(self, customer, **extra):
+        return {
+            'po_number': extra.pop('po_number'),
+            'po_date': '2026-12-16',
+            'customer': customer.id,
+            'buyer_name': customer.company_legal_name,
+            'currency': 'INR',
+            'lines': [{
+                'item_name': 'Trouser',
+                'quantity': '10',
+                'unit_price': '100.00',
+                'size_breakdown': [{'size': 'M', 'qty': 10}],
+            }],
+            **extra,
+        }
+
+    def test_gst_is_added_for_an_indian_client(self):
+        response = self.client.post(
+            '/api/orders/buyer-pos/',
+            self._payload(self.india, po_number='PO-GST', include_tax=True, tax_percent='5'),
+            format='json',
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['tax_kind'], 'GST')
+        self.assertEqual(response.data['total_value'], '1050.00')
+
+    def test_vat_is_added_for_an_australian_client(self):
+        response = self.client.post(
+            '/api/orders/buyer-pos/',
+            self._payload(self.australia, po_number='PO-VAT', include_tax=True, tax_percent='10', currency='USD'),
+            format='json',
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['tax_kind'], 'VAT')
+        self.assertEqual(response.data['total_value'], '1100.00')
+
+    def test_other_countries_cannot_add_gst_or_vat(self):
+        response = self.client.post(
+            '/api/orders/buyer-pos/',
+            self._payload(self.italy, po_number='PO-NONE', include_tax=True, tax_percent='18'),
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('include_tax', response.data)

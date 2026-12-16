@@ -130,6 +130,33 @@ def clean_money_discount(value):
     return amt.quantize(Decimal('0.01'))
 
 
+def buyer_tax_kind(country):
+    """GST for India, VAT for Australia, otherwise no sales tax on the buyer PO."""
+    name = (country or '').strip().casefold()
+    if name in {'india', 'republic of india', 'in'}:
+        return 'GST'
+    if name in {'australia', 'commonwealth of australia', 'au'}:
+        return 'VAT'
+    return ''
+
+
+def add_buyer_tax(amount, include_tax, tax_percent):
+    """Add GST or VAT on the discounted order value."""
+    if amount is None:
+        return None
+    net = Decimal(str(amount)).quantize(Decimal('0.01'))
+    if not include_tax:
+        return net
+    try:
+        pct = Decimal(str(tax_percent or 0))
+    except (InvalidOperation, TypeError, ValueError):
+        return net
+    if pct <= 0:
+        return net
+    tax = (net * pct / Decimal('100')).quantize(Decimal('0.01'))
+    return (net + tax).quantize(Decimal('0.01'))
+
+
 def net_after_discounts(amount, percent=None, flat=None):
     """Apply a percent discount, then a fixed amount, never below zero."""
     if amount is None:
@@ -1044,7 +1071,7 @@ class BuyerPOListSerializer(serializers.ModelSerializer):
             'ship_to_customer', 'ship_to_customer_name', 'ship_to_name', 'ship_to_address',
             'currency', 'status',
             'ex_factory_date', 'total_qty', 'overall_discount', 'overall_discount_amount', 'total_value',
-            'advance_received', 'lines_count',
+            'advance_received', 'include_tax', 'tax_kind', 'tax_percent', 'lines_count',
             'po_document', 'pi_ref', 'pi_id', 'pi_stale', 'created_at',
         ]
 
@@ -1103,13 +1130,17 @@ class BuyerPOSerializer(serializers.ModelSerializer):
             'delivery_terms', 'payment_terms', 'delivery_method',
             'freight_terms', 'packaging_terms', 'ex_factory_date',
             'total_qty', 'overall_discount', 'overall_discount_amount', 'total_value', 'advance_received',
+            'include_tax', 'tax_kind', 'tax_percent',
             'status', 'notes', 'pi',
             'po_document', 'pi_ref', 'indent_count',
             'inco_terms', 'port_of_loading', 'port_of_discharge',
             'lines', 'created_by', 'created_by_name', 'created_at', 'updated_at',
             'pi_stale',
         ]
-        read_only_fields = ('id', 'created_by', 'created_at', 'updated_at', 'pi_stale', 'total_qty', 'total_value')
+        read_only_fields = (
+            'id', 'created_by', 'created_at', 'updated_at', 'pi_stale',
+            'total_qty', 'total_value', 'tax_kind',
+        )
 
     def validate_overall_discount(self, value):
         return clean_percent_discount(value)
@@ -1150,7 +1181,7 @@ class BuyerPOSerializer(serializers.ModelSerializer):
         ship_to = attrs.get('ship_to_customer', getattr(self.instance, 'ship_to_customer', None) if self.instance else None)
         # Explicit null clears ship-to on update
         if 'ship_to_customer' in attrs and attrs['ship_to_customer'] is None:
-            return attrs
+            return self._apply_tax_choice(attrs)
         if ship_to and customer:
             code_a = (customer.customer_code or '').strip().upper()
             code_b = (ship_to.customer_code or '').strip().upper()
@@ -1161,6 +1192,41 @@ class BuyerPOSerializer(serializers.ModelSerializer):
                         f'({customer.customer_code}).'
                     ),
                 })
+        return self._apply_tax_choice(attrs)
+
+    def _apply_tax_choice(self, attrs):
+        customer = attrs.get('customer', getattr(self.instance, 'customer', None) if self.instance else None)
+        if customer is not None and not hasattr(customer, 'country'):
+            customer = Customer.objects.filter(pk=customer).first()
+        kind = buyer_tax_kind(getattr(customer, 'country', '') if customer else '')
+        include = attrs.get(
+            'include_tax',
+            getattr(self.instance, 'include_tax', False) if self.instance else False,
+        )
+        if include and not kind:
+            raise serializers.ValidationError({
+                'include_tax': 'GST is for Indian clients and VAT is for Australian clients.',
+            })
+        if not include or not kind:
+            attrs['include_tax'] = False
+            attrs['tax_kind'] = ''
+            attrs['tax_percent'] = None
+            return attrs
+        raw = attrs.get(
+            'tax_percent',
+            getattr(self.instance, 'tax_percent', None) if self.instance else None,
+        )
+        try:
+            pct = Decimal(str(raw))
+        except (InvalidOperation, TypeError, ValueError):
+            pct = None
+        if pct is None or pct <= 0 or pct > 100:
+            raise serializers.ValidationError({
+                'tax_percent': f'Enter the {kind} percent.',
+            })
+        attrs['include_tax'] = True
+        attrs['tax_kind'] = kind
+        attrs['tax_percent'] = pct.quantize(Decimal('0.01'))
         return attrs
 
     def _save_lines(self, po, lines_data):
@@ -1195,9 +1261,10 @@ class BuyerPOSerializer(serializers.ModelSerializer):
     def _update_totals(self, po):
         agg = po.lines.aggregate(total_qty=Sum('quantity'), total_value=Sum('line_amount'))
         po.total_qty = agg['total_qty'] or 0
-        po.total_value = net_after_discounts(
+        net = net_after_discounts(
             agg['total_value'] or 0, po.overall_discount, po.overall_discount_amount,
         )
+        po.total_value = add_buyer_tax(net, po.include_tax, po.tax_percent)
         po.save(update_fields=['total_qty', 'total_value'])
 
     def create(self, validated_data):
@@ -1218,7 +1285,7 @@ class BuyerPOSerializer(serializers.ModelSerializer):
         instance.save()
         if lines_data is not None:
             self._save_lines(instance, lines_data)
-        if lines_data is not None or 'overall_discount' in validated_data or 'overall_discount_amount' in validated_data:
+        if lines_data is not None or {'overall_discount', 'overall_discount_amount', 'include_tax', 'tax_percent'} & set(validated_data):
             self._update_totals(instance)
         return instance
 
