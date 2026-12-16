@@ -5,6 +5,8 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from accounts.models import Role
+from inventory.models import InventoryItem, InventoryLog
 from procurement.models import PurchaseBill, PurchaseOrder, PurchaseOrderItem
 from suppliers.dashboard import build_supplier_dashboard
 from suppliers.models import Supplier
@@ -129,3 +131,81 @@ class SupplierDashboardTests(TestCase):
         self.assertIn('summary', response.data)
         missing = client.get('/api/suppliers/99999/dashboard/')
         self.assertEqual(missing.status_code, 404)
+
+
+class MarkReceivedWithoutStockTests(TestCase):
+    def setUp(self):
+        self.supplier = Supplier.objects.create(name='Laxmi Enterprise', country='India')
+        self.po = PurchaseOrder.objects.create(
+            po_number='JBI/PO/OLD',
+            supplier=self.supplier,
+            vendor_name='Laxmi Enterprise',
+            order_date=date(2024, 1, 1),
+            expected_delivery_date=date(2024, 2, 1),
+            status='PARTIAL',
+            total_amount=Decimal('100.00'),
+        )
+        self.stock = InventoryItem.objects.create(
+            item_code='ZIP-OLD',
+            name='Zipper',
+            category='ZIPPER',
+            unit='PCS',
+            current_stock=Decimal('12'),
+        )
+        self.zipper = PurchaseOrderItem.objects.create(
+            po=self.po, serial_no=1, particulars='Zipper', item=self.stock,
+            quantity_ordered=Decimal('10'), quantity_received=Decimal('4'), unit='PCS',
+        )
+        self.tape = PurchaseOrderItem.objects.create(
+            po=self.po, serial_no=2, particulars='Tape',
+            quantity_ordered=Decimal('5'), quantity_received=Decimal('0'), unit='MTR',
+        )
+        User = get_user_model()
+        self.admin = User.objects.create_user('plant-admin', 'admin@example.com', 'secret')
+        self.admin.profile.role = Role.objects.get(code='ADMIN')
+        self.admin.profile.save(update_fields=['role'])
+        buyer = User.objects.create_user('buyer', 'buyer@example.com', 'secret')
+        buyer.profile.role = Role.objects.get(code='PURCHASING')
+        buyer.profile.save(update_fields=['role'])
+        self.client = APIClient()
+        self.admin_client = APIClient()
+        self.admin_client.force_authenticate(self.admin)
+        self.buyer_client = APIClient()
+        self.buyer_client.force_authenticate(buyer)
+
+    def test_admin_closes_the_open_quantity_without_touching_stock(self):
+        response = self.admin_client.post(
+            f'/api/suppliers/{self.supplier.id}/lines/{self.zipper.id}/mark-received/',
+        )
+        self.assertEqual(response.status_code, 200)
+        self.zipper.refresh_from_db()
+        self.stock.refresh_from_db()
+        self.po.refresh_from_db()
+        self.assertEqual(self.zipper.quantity_received, Decimal('10'))
+        self.assertEqual(self.zipper.quantity_closed_without_stock, Decimal('6'))
+        self.assertEqual(self.stock.current_stock, Decimal('12'))
+        self.assertEqual(InventoryLog.objects.count(), 0)
+        self.assertEqual(self.po.status, 'PARTIAL')
+        lines = response.data['supplier']['purchase_orders'][0]['lines']
+        zipper = next(line for line in lines if line['particulars'] == 'Zipper')
+        self.assertEqual(zipper['quantity_pending'], '0.00')
+        self.assertEqual(zipper['quantity_closed_without_stock'], '6.00')
+        self.assertEqual(response.data['summary']['lines_still_open'], 1)
+
+    def test_a_non_admin_cannot_close_a_line(self):
+        response = self.buyer_client.post(
+            f'/api/suppliers/{self.supplier.id}/lines/{self.zipper.id}/mark-received/',
+        )
+        self.assertEqual(response.status_code, 403)
+        self.zipper.refresh_from_db()
+        self.assertEqual(self.zipper.quantity_received, Decimal('4'))
+        self.assertEqual(self.zipper.quantity_closed_without_stock, Decimal('0'))
+
+    def test_another_suppliers_line_is_rejected(self):
+        other = Supplier.objects.create(name='Other Mill', country='India')
+        response = self.admin_client.post(
+            f'/api/suppliers/{other.id}/lines/{self.zipper.id}/mark-received/',
+        )
+        self.assertEqual(response.status_code, 404)
+        self.zipper.refresh_from_db()
+        self.assertEqual(self.zipper.quantity_received, Decimal('4'))

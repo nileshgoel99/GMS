@@ -3,10 +3,11 @@
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+from django.db import transaction
 from django.db.models import Prefetch
 from django.utils import timezone
 
-from procurement.models import PurchaseBill, PurchaseOrder
+from procurement.models import PurchaseBill, PurchaseOrder, PurchaseOrderItem
 from procurement.payment_due import compute_payment_due_date
 
 from .models import Supplier
@@ -75,6 +76,7 @@ def _line_row(line):
         'quantity_ordered': _qty(ordered),
         'quantity_received': _qty(received),
         'quantity_pending': _qty(pending),
+        'quantity_closed_without_stock': _qty(line.quantity_closed_without_stock or 0),
     }
 
 
@@ -103,6 +105,49 @@ def _po_row(po, today):
         'lines': lines,
         'bills': [_bill_row(bill) for bill in bills],
     }
+
+
+def _po_on_supplier(po, supplier):
+    if po.supplier_id == supplier.id:
+        return True
+    name = supplier.name.strip().casefold()
+    return not po.supplier_id and (po.vendor_name or '').strip().casefold() == name
+
+
+def mark_line_received_without_stock(supplier, line_id):
+    """Close the open quantity on one PO line without posting it to stock.
+
+    Returns (line, error). error is 'missing' when the line is not on this
+    supplier, a sentence when the line cannot be closed, or None on success.
+    """
+    try:
+        line_id = int(line_id)
+    except (TypeError, ValueError):
+        return None, 'missing'
+
+    with transaction.atomic():
+        line = (
+            PurchaseOrderItem.objects
+            .select_for_update()
+            .select_related('po')
+            .filter(pk=line_id)
+            .first()
+        )
+        if line is None or not _po_on_supplier(line.po, supplier):
+            return None, 'missing'
+        if line.po.status not in PENDING_STATUSES:
+            return None, 'Only an open purchase order can be marked received.'
+        ordered = Decimal(line.quantity_ordered or 0)
+        received = Decimal(line.quantity_received or 0)
+        pending = ordered - received
+        if pending <= 0:
+            return None, 'This item is already fully received.'
+        line.quantity_closed_without_stock = (line.quantity_closed_without_stock or Decimal('0')) + pending
+        line.quantity_received = ordered
+        line.save(update_fields=['quantity_closed_without_stock', 'quantity_received', 'updated_at'])
+        PurchaseOrder.objects.get(pk=line.po_id).update_status()
+    line.refresh_from_db()
+    return line, None
 
 
 def build_supplier_dashboard(today=None, supplier_id=None):

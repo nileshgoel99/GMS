@@ -7,6 +7,8 @@ import {
 import { alpha } from '@mui/material/styles';
 import { ArrowBack, OpenInNew } from '@mui/icons-material';
 import PageHeader from '../components/PageHeader';
+import { useAuth } from '../context/AuthContext';
+import { isAdminUser } from '../config/permissions';
 import { suppliersAPI } from '../services/api';
 import { slate } from '../theme/appTheme';
 import { formatDateDisplay } from '../utils/formatDate';
@@ -85,8 +87,8 @@ const SummaryCard = ({ label, value, detail, tone = 'primary' }) => (
   </Paper>
 );
 
-const LineTable = ({ lines }) => (
-  <Table size="small" sx={{ minWidth: 520, '& td, & th': { borderColor: slate[100], py: 0.85 }, '& td.font-numeric': { whiteSpace: 'nowrap' } }}>
+const LineTable = ({ lines, isAdmin, markingId, onMark }) => (
+  <Table size="small" sx={{ minWidth: 640, '& td, & th': { borderColor: slate[100], py: 0.85 }, '& td.font-numeric': { whiteSpace: 'nowrap' } }}>
     <TableHead>
       <TableRow>
         {['Item', 'Ordered', 'Received', 'Still open'].map((heading) => (
@@ -97,13 +99,33 @@ const LineTable = ({ lines }) => (
     <TableBody>
       {lines.map((line) => {
         const open = Number(line.quantity_pending) > 0;
+        const closedOffStock = Number(line.quantity_closed_without_stock) > 0;
         return (
           <TableRow key={line.id}>
-            <TableCell sx={{ fontSize: '0.84rem' }}>{line.particulars || 'Line'}</TableCell>
+            <TableCell sx={{ fontSize: '0.84rem' }}>
+              {line.particulars || 'Line'}
+              {closedOffStock ? (
+                <Typography variant="caption" display="block" color="text.secondary">
+                  {qty(line.quantity_closed_without_stock)} {line.unit} marked received, not added to stock
+                </Typography>
+              ) : null}
+            </TableCell>
             <TableCell className="font-numeric" sx={{ fontSize: '0.84rem' }}>{qty(line.quantity_ordered)} {line.unit}</TableCell>
             <TableCell className="font-numeric" sx={{ fontSize: '0.84rem' }}>{qty(line.quantity_received)} {line.unit}</TableCell>
             <TableCell className="font-numeric" sx={{ fontSize: '0.84rem', fontWeight: 700, color: open ? 'warning.dark' : 'success.dark' }}>
-              {open ? `${qty(line.quantity_pending)} ${line.unit}` : 'Received'}
+              <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
+                <span>{open ? `${qty(line.quantity_pending)} ${line.unit}` : 'Received'}</span>
+                {isAdmin && open ? (
+                  <Button
+                    size="small"
+                    disabled={markingId === line.id}
+                    onClick={() => onMark(line)}
+                    sx={{ textTransform: 'none', fontWeight: 700, whiteSpace: 'nowrap' }}
+                  >
+                    Mark received
+                  </Button>
+                ) : null}
+              </Stack>
             </TableCell>
           </TableRow>
         );
@@ -112,7 +134,7 @@ const LineTable = ({ lines }) => (
   </Table>
 );
 
-const OrderCard = ({ po, onOpen }) => (
+const OrderCard = ({ po, onOpen, isAdmin, markingId, onMark }) => (
   <Paper
     elevation={0}
     sx={{
@@ -148,7 +170,9 @@ const OrderCard = ({ po, onOpen }) => (
     </Stack>
 
     <Box sx={{ mt: 1.5, overflowX: 'auto' }}>
-      {po.lines.length ? <LineTable lines={po.lines} /> : (
+      {po.lines.length ? (
+        <LineTable lines={po.lines} isAdmin={isAdmin && PENDING.has(po.status)} markingId={markingId} onMark={onMark} />
+      ) : (
         <Typography variant="body2" color="text.secondary">No lines on this purchase order.</Typography>
       )}
     </Box>
@@ -190,10 +214,13 @@ const matchesQuery = (supplier, query) => {
 export default function SupplierDashboardPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isAdmin = isAdminUser(user);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  const [markingId, setMarkingId] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -215,6 +242,25 @@ export default function SupplierDashboardPage() {
       });
     return () => { active = false; };
   }, [id]);
+
+  const markReceived = async (line) => {
+    const name = line.particulars || 'this item';
+    const openQty = `${qty(line.quantity_pending)} ${line.unit || ''}`.trim();
+    const confirmed = window.confirm(
+      `Mark ${name} as already received?\n\n${openQty} will be closed for old purchase-order tracking. Nothing will be added to stock.`,
+    );
+    if (!confirmed) return;
+    setMarkingId(line.id);
+    try {
+      const res = await suppliersAPI.markLineReceivedWithoutStock(id, line.id);
+      setData(res.data);
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      alert(typeof detail === 'string' ? detail : 'This item could not be marked received. Try again.');
+    } finally {
+      setMarkingId(null);
+    }
+  };
 
   const supplier = data?.supplier;
   const summary = data?.summary || {};
@@ -311,7 +357,14 @@ export default function SupplierDashboardPage() {
             {pending.length ? (
               <Stack spacing={1.5}>
                 {pending.map((po) => (
-                  <OrderCard key={po.id} po={po} onOpen={(poId) => navigate(`/procurement/${poId}`)} />
+                  <OrderCard
+                    key={po.id}
+                    po={po}
+                    isAdmin={isAdmin}
+                    markingId={markingId}
+                    onMark={markReceived}
+                    onOpen={(poId) => navigate(`/procurement/${poId}`)}
+                  />
                 ))}
               </Stack>
             ) : (

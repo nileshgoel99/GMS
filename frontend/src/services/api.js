@@ -100,6 +100,8 @@ export const customersAPI = {
 export const suppliersAPI = {
   getAll: (params) => api.get('/suppliers/', { params }),
   getDashboard: (id) => api.get(`/suppliers/${id}/dashboard/`),
+  markLineReceivedWithoutStock: (supplierId, lineId) =>
+    api.post(`/suppliers/${supplierId}/lines/${lineId}/mark-received/`),
   getById: (id) => api.get(`/suppliers/${id}/`),
   create: (data) => api.post('/suppliers/', data),
   update: (id, data) => api.put(`/suppliers/${id}/`, data),

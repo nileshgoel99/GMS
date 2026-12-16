@@ -207,6 +207,13 @@ class PurchaseOrderItem(models.Model):
     )
     quantity_ordered = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0)])
     quantity_received = models.DecimalField(max_digits=12, decimal_places=2, default=0, validators=[MinValueValidator(0)])
+    quantity_closed_without_stock = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=0,
+        validators=[MinValueValidator(0)],
+        help_text='Quantity marked received for old PO tracking, without a stock receipt.',
+    )
     unit = models.CharField(max_length=20, blank=True, default='PCS')
     unit_price = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
     total_price = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
