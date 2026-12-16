@@ -17,6 +17,7 @@ from accounts.permissions import IsAdminRole
 from accounts.role_utils import user_is_admin
 
 from .dispatch_plan import dispatch_plan_item_for, dispatch_plan_payload
+from .indent_numbers import next_indent_number
 from .monthly_receipts import monthly_order_receipts
 from .models import ProformaInvoice, ProformaInvoiceLine, TrimMaster, Indent, ItemIndentTemplate, BuyerPO, SalesEntry
 from .pdf import build_pi_pdf_bytes
@@ -483,18 +484,11 @@ class IndentViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='next-number')
     def next_number(self, request):
-        """Return next available indent number for the current fiscal year: IND/YY-YY/NNN."""
-        from datetime import date
-        today = date.today()
-        if today.month >= 4:
-            fy_start, fy_end = today.year, today.year + 1
-        else:
-            fy_start, fy_end = today.year - 1, today.year
-        fy_label = f"{str(fy_start)[-2:]}-{str(fy_end)[-2:]}"
-        pattern = f"IND/{fy_label}/"
-        existing = Indent.objects.filter(indent_number__startswith=pattern).count()
-        seq = existing + 1
-        return Response({'indent_number': f"IND/{fy_label}/{seq:03d}", 'fy_label': fy_label, 'seq': seq})
+        """Return the next unused indent number for this fiscal year: IND/YY-YY/NNN."""
+        number = next_indent_number()
+        fy_label = number.split('/')[1]
+        seq = int(number.rsplit('/', 1)[-1])
+        return Response({'indent_number': number, 'fy_label': fy_label, 'seq': seq})
 
     @action(detail=False, methods=['get'], url_path='trim-prefill')
     def trim_prefill(self, request):

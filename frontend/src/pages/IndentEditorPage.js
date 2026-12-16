@@ -1600,6 +1600,71 @@ const loadIndentPiOptions = async () => {
 };
 
 // ── Main Editor Page ──────────────────────────────────────────────────────────
+const INDENT_FIELD_LABELS = {
+  indent_number: 'Indent number',
+  indent_date: 'Indent date',
+  pi: 'Proforma invoice',
+  selected_pi_line_ids: 'PI lines',
+  fabric_lines: 'Fabric',
+  trim_lines: 'Trims',
+  zipper_sizes: 'Zipper size',
+  notes: 'Notes',
+  status: 'Status',
+  prepared_by: 'Prepared by',
+  received_by: 'Received by',
+  approved_by: 'Approved by',
+};
+
+const plainApiText = (raw) => {
+  if (typeof raw === 'string') return raw.trim();
+  if (Array.isArray(raw)) return raw.filter((part) => typeof part === 'string').join(' ').trim();
+  return '';
+};
+
+const friendlyIndentMessage = (key, text) => {
+  const label = INDENT_FIELD_LABELS[key] || String(key || '').replace(/_/g, ' ');
+  if (key === 'indent_date' && /format|valid/i.test(text || '')) return 'Enter the indent date as DD/MM/YYYY.';
+  if ((key === 'detail' || key === 'non_field_errors') && /server error/i.test(text || '')) {
+    return 'The indent could not be saved. Check the details and try again.';
+  }
+  if (!text) return '';
+  if (!key || key === 'detail' || key === 'non_field_errors') return text;
+  return `${label}: ${text}`;
+};
+
+const describeIndentError = (data) => {
+  const fields = {};
+  const lines = [];
+  const walk = (value, key) => {
+    const text = plainApiText(value);
+    if (text) {
+      const message = friendlyIndentMessage(key, text);
+      if (message) {
+        if (key && INDENT_FIELD_LABELS[key] && !fields[key]) fields[key] = message;
+        lines.push(message);
+      }
+      return;
+    }
+    if (Array.isArray(value)) {
+      const section = INDENT_FIELD_LABELS[key] || String(key || '').replace(/_/g, ' ');
+      value.forEach((item, index) => {
+        if (!item || typeof item !== 'object') return;
+        const nested = describeIndentError(item);
+        nested.lines.forEach((line) => lines.push(section ? `${section}, row ${index + 1}: ${line}` : line));
+      });
+      return;
+    }
+    if (value && typeof value === 'object') {
+      Object.entries(value).forEach(([childKey, child]) => walk(child, childKey));
+    }
+  };
+  if (data == null || data === '') return { fields, message: 'The indent could not be saved.' };
+  if (typeof data === 'string') return { fields, message: friendlyIndentMessage('detail', data) || 'The indent could not be saved.' };
+  if (typeof data !== 'object') return { fields, message: 'The indent could not be saved.' };
+  walk(data, '');
+  return { fields, message: lines.filter(Boolean).join('\n') || 'The indent could not be saved.' };
+};
+
 export default function IndentEditorPage() {
   const navigate    = useNavigate();
   const location    = useLocation();
@@ -1610,7 +1675,7 @@ export default function IndentEditorPage() {
   const isNew       = id === 'new';
   const piIdFromUrl = searchParams.get('piId');
 
-  const [loading,  setLoading]  = useState(!isNew);
+  const [loading,  setLoading]  = useState(true);
   const [saving,   setSaving]   = useState(false);
   const [pi,       setPi]       = useState(null);
   const [company,  setCompany]  = useState(null);
@@ -1621,6 +1686,7 @@ export default function IndentEditorPage() {
   // Form state
   const [indent,       setIndent]      = useState(null);
   const [indentNumber, setIndentNumber] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [indentDate,   setIndentDate]  = useState(new Date().toISOString().split('T')[0]);
   const [status,       setStatus]      = useState('DRAFT');
   const [preparedBy,   setPreparedBy]  = useState('');
@@ -1633,6 +1699,7 @@ export default function IndentEditorPage() {
   const [autoFilled,   setAutoFilled]  = useState(false);
   const [trimPrefillNote, setTrimPrefillNote] = useState('');
   const trimsEditedRef = useRef(false);
+  const indentNumberTouched = useRef(false);
   const trimPrefillSeq = useRef(0);
   const [trimModalOpen, setTrimModalOpen] = useState(false);
   const [trimModalTargetRow, setTrimModalTargetRow] = useState(null);
@@ -1806,8 +1873,10 @@ export default function IndentEditorPage() {
       });
       cancelAddProperty();
     } catch (e) {
-      const msg = e.response?.data ? JSON.stringify(e.response.data) : e.message;
-      alert(`Could not add property: ${msg}`);
+      const described = describeIndentError(e.response?.data);
+      alert(described.message === 'The indent could not be saved.'
+        ? 'Could not add that property. Try again.'
+        : described.message);
     } finally {
       setAddingProp(false);
     }
@@ -1895,21 +1964,31 @@ export default function IndentEditorPage() {
 
   // ── Load on mount ──────────────────────────────────────────────────────────
   useEffect(() => {
+    let cancelled = false;
     (async () => {
+      setLoading(true);
       try {
         if (isNew) {
+          indentNumberTouched.current = false;
           resetNewIndentForm();
           const [trims, piArr] = await Promise.all([loadIndentTrims(), loadIndentPiOptions()]);
+          if (cancelled) return;
           setTrimsList(trims);
           setPiList(piArr);
 
           if (piIdFromUrl) {
             const piData = await loadIndentPiContext(piIdFromUrl);
+            if (cancelled) return;
             setPi(piData);
             setSelectedLineIds([]);
           }
           const numRes = await ordersAPI.getNextIndentNumber();
-          setIndentNumber(numRes.data.indent_number);
+          if (cancelled) return;
+          const next = numRes.data?.indent_number || '';
+          setIndentNumber(next);
+          if (!next) {
+            setFieldErrors({ indent_number: 'The next indent number could not be loaded. Refresh the page and try again.' });
+          }
         } else {
           const res = await ordersAPI.getIndent(id);
           const data = res.data;
@@ -1961,11 +2040,34 @@ export default function IndentEditorPage() {
         }
       } catch (e) {
         console.error(e);
+        if (!cancelled && isNew) {
+          setFieldErrors({ indent_number: 'The next indent number could not be loaded. Refresh the page and try again.' });
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
+    return () => { cancelled = true; };
   }, [id, isNew, piIdFromUrl]); // eslint-disable-line
+
+  useEffect(() => {
+    if (!isNew) return undefined;
+    const refreshNextNumber = () => {
+      if (document.visibilityState === 'hidden' || indentNumberTouched.current) return;
+      ordersAPI.getNextIndentNumber()
+        .then((res) => {
+          const next = res.data?.indent_number;
+          if (next && !indentNumberTouched.current) setIndentNumber(next);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('focus', refreshNextNumber);
+    document.addEventListener('visibilitychange', refreshNextNumber);
+    return () => {
+      window.removeEventListener('focus', refreshNextNumber);
+      document.removeEventListener('visibilitychange', refreshNextNumber);
+    };
+  }, [isNew]);
 
   const tryAutoFillForLines = async (lines) => {
     if (!lines?.length) return;
@@ -2275,9 +2377,20 @@ export default function IndentEditorPage() {
   const handleSave = async (nextStatus) => {
     if (!pi) { alert('Please select a PI first.'); return; }
     if (!selectedLineIds.length) { alert('Select at least one PI line item.'); return; }
-    if (!indentNumber.trim()) { alert('Indent number is required.'); return; }
+    let number = String(indentNumber).trim();
+    if (isNew && !number) {
+      try {
+        const numRes = await ordersAPI.getNextIndentNumber();
+        number = numRes.data?.indent_number || '';
+        if (number) setIndentNumber(number);
+      } catch {
+        number = '';
+      }
+    }
+    if (!number) { alert('Indent number is required.'); return; }
 
     setSaving(true);
+    setFieldErrors({});
     try {
       const orderedTrimLines = sortIndentTrimLines(
         trimLines.filter((r) => r.trim_name.trim()),
@@ -2286,7 +2399,7 @@ export default function IndentEditorPage() {
       const payload = {
         pi: pi.id,
         selected_pi_line_ids: selectedLineIds,
-        indent_number: indentNumber,
+        indent_number: number,
         indent_date: indentDate,
         status: nextStatus || status,
         pcs_per_carton: 0,
@@ -2319,10 +2432,10 @@ export default function IndentEditorPage() {
       let res;
       const savedStatus = nextStatus || status;
       const successMessage = savedStatus === 'CONFIRMED'
-        ? `Indent ${indentNumber} confirmed and saved.`
+        ? `Indent ${number} confirmed and saved.`
         : isNew
-          ? `Indent ${indentNumber} created successfully.`
-          : `Indent ${indentNumber} saved successfully.`;
+          ? `Indent ${number} created successfully.`
+          : `Indent ${number} saved successfully.`;
 
       if (isNew) {
         res = await ordersAPI.createIndent(payload);
@@ -2371,8 +2484,29 @@ export default function IndentEditorPage() {
         });
       }
     } catch (e) {
-      const msg = e.response?.data ? JSON.stringify(e.response.data) : e.message;
-      alert('Save failed: ' + msg);
+      const described = describeIndentError(e.response?.data);
+      const nextFields = { ...described.fields };
+      let message = described.message;
+      if (e.response?.data?.indent_number) {
+        let next = '';
+        try {
+          const numRes = await ordersAPI.getNextIndentNumber();
+          next = numRes.data?.indent_number || '';
+        } catch {
+          next = '';
+        }
+        if (next && next !== number) {
+          setIndentNumber(next);
+          message = `Indent number ${number} is already used. It has been changed to ${next}. Save again.`;
+        } else {
+          message = `Indent number ${number} is already used. Enter a different number, then save again.`;
+        }
+        nextFields.indent_number = message;
+      } else if ((e.response?.status || 0) >= 500) {
+        message = 'The indent could not be saved because of a problem on the server. Check the details and try again.';
+      }
+      setFieldErrors(nextFields);
+      alert(message);
     } finally {
       setSaving(false);
     }
@@ -2417,7 +2551,7 @@ export default function IndentEditorPage() {
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 2.5, flexWrap: 'wrap' }}>
         <IconButton onClick={() => navigate('/indents')} size="small"><ArrowBack /></IconButton>
         <Typography sx={{ fontWeight: 800, fontSize: '1.15rem', flex: 1 }}>
-          {isNew ? 'New Indent' : `Indent: ${indentNumber}`}
+          {isNew ? (indentNumber ? `New Indent · ${indentNumber}` : 'New Indent') : `Indent: ${indentNumber}`}
         </Typography>
         {!isNew && (
           <Button startIcon={<Print />} variant="outlined" size="small"
@@ -2466,12 +2600,46 @@ export default function IndentEditorPage() {
             )}
           </Grid>
           <Grid item xs={12} sm={4} md={2}>
-            <TextField size="small" fullWidth label="Indent Number *" value={indentNumber}
-              onChange={(e) => setIndentNumber(e.target.value)} sx={sxInput} />
+            <TextField
+              size="small"
+              fullWidth
+              label="Indent Number *"
+              value={indentNumber}
+              error={Boolean(fieldErrors.indent_number)}
+              helperText={fieldErrors.indent_number || (isNew ? 'Next available number' : ' ')}
+              onChange={(e) => {
+                indentNumberTouched.current = true;
+                setIndentNumber(e.target.value);
+                setFieldErrors((prev) => ({ ...prev, indent_number: '' }));
+              }}
+              onBlur={() => {
+                if (!isNew || String(indentNumber).trim()) return;
+                indentNumberTouched.current = false;
+                ordersAPI.getNextIndentNumber()
+                  .then((res) => {
+                    const next = res.data?.indent_number;
+                    if (next && !indentNumberTouched.current) setIndentNumber(next);
+                  })
+                  .catch(() => {});
+              }}
+              sx={sxInput}
+            />
           </Grid>
           <Grid item xs={6} sm={4} md={3}>
-            <AppDateField size="small" fullWidth label="Date" value={indentDate}
-              onChange={(e) => setIndentDate(e.target.value)} InputLabelProps={{ shrink: true }} sx={sxInput} />
+            <AppDateField
+              size="small"
+              fullWidth
+              label="Date"
+              value={indentDate}
+              error={Boolean(fieldErrors.indent_date)}
+              helperText={fieldErrors.indent_date || ' '}
+              onChange={(e) => {
+                setIndentDate(e.target.value);
+                setFieldErrors((prev) => ({ ...prev, indent_date: '' }));
+              }}
+              InputLabelProps={{ shrink: true }}
+              sx={sxInput}
+            />
           </Grid>
           <Grid item xs={6} sm={4} md={2}>
             <TextField size="small" fullWidth select label="Status" value={status}

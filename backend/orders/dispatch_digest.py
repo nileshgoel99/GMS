@@ -211,14 +211,6 @@ def format_qty(value):
     return f'{number:,.3f}'.rstrip('0').rstrip('.')
 
 
-def format_money(amount, currency):
-    number = _plain_number(amount)
-    if number is None:
-        return '—'
-    code = (currency or 'USD').strip().upper() or 'USD'
-    return f'{code} {number:,.2f}'
-
-
 def format_day(value):
     return value.strftime('%d %b %Y') if value else '—'
 
@@ -271,7 +263,6 @@ def _po_rows(orders, today):
                 'color': line.color or '',
                 'qty': format_qty(line.quantity),
                 'uom': line.uom or 'PCS',
-                'amount': format_money(line.line_amount, po.currency),
                 'sizes': _size_summary(line),
             })
         rows.append({
@@ -284,7 +275,6 @@ def _po_rows(orders, today):
             'days_label': days_label(days),
             'tone': _tone(days),
             'qty': format_qty(po.total_qty),
-            'value': format_money(po.total_value, po.currency),
             'status': STATUS_LABELS.get(po.status, po.status or '—'),
             'lines': lines,
         })
@@ -326,7 +316,7 @@ def _plain_text(rows, today, through, company_name, overdue, soon, total):
         pi = f' · PI {row["pi_number"]}' if row['pi_number'] else ''
         lines.append(
             f'{format_day(row["ex_factory"])} ({row["days_label"]}) · {row["buyer"]} · '
-            f'PO {row["po_number"]}{pi} · {row["qty"]} pcs · {row["value"]} · {row["status"]}'
+            f'PO {row["po_number"]}{pi} · {row["qty"]} pcs · {row["status"]}'
         )
         for line in row['lines']:
             colour = f' · {line["color"]}' if line['color'] else ''
@@ -402,7 +392,7 @@ def _po_card(row, site):
     tone = row['tone']
     pi = escape(row['pi_number']) if row['pi_number'] else '—'
     style_rows = ''.join(_style_row(line) for line in row['lines']) or (
-        '<tr><td colspan="4" style="padding:8px 10px;font-size:12px;color:#64748b;">No style lines</td></tr>'
+        '<tr><td colspan="3" style="padding:8px 10px;font-size:12px;color:#64748b;">No style lines</td></tr>'
     )
     href = f'{site}/buyer-pos/{row["id"]}'
     return f'''
@@ -423,18 +413,17 @@ def _po_card(row, site):
 <td style="font-size:12px;color:#0f172a;font-weight:700;">{escape(row["qty"])}</td>
 </tr>
 <tr>
-<td style="font-size:12px;color:#64748b;padding:2px 8px 2px 0;">Value</td>
-<td style="font-size:12px;color:#0f172a;font-weight:700;">{escape(row["value"])}</td>
-<td style="font-size:12px;color:#64748b;padding:2px 8px 2px 12px;">Status</td>
+<td style="font-size:12px;color:#64748b;padding:2px 8px 2px 0;">Status</td>
 <td style="font-size:12px;color:#0f172a;font-weight:700;">{escape(row["status"])}</td>
+<td></td>
+<td></td>
 </tr>
 </table>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:10px;border-top:1px solid #e2e8f0;">
 <tr>
 <td style="padding:8px 10px 4px;font-size:10px;letter-spacing:0.06em;text-transform:uppercase;color:#64748b;font-weight:700;">Style</td>
 <td style="padding:8px 10px 4px;font-size:10px;letter-spacing:0.06em;text-transform:uppercase;color:#64748b;font-weight:700;">Colour</td>
-<td align="right" style="padding:8px 10px 4px;font-size:10px;letter-spacing:0.06em;text-transform:uppercase;color:#64748b;font-weight:700;">Qty</td>
-<td align="right" style="padding:8px 0 4px;font-size:10px;letter-spacing:0.06em;text-transform:uppercase;color:#64748b;font-weight:700;">Amount</td>
+<td align="right" style="padding:8px 0 4px;font-size:10px;letter-spacing:0.06em;text-transform:uppercase;color:#64748b;font-weight:700;">Qty</td>
 </tr>
 {style_rows}
 </table>
@@ -454,7 +443,6 @@ def _style_row(line):
         '<tr>'
         f'<td style="padding:6px 10px;font-size:12px;color:#0f172a;border-top:1px solid #f1f5f9;vertical-align:top;">{name}{sizes}</td>'
         f'<td style="padding:6px 10px;font-size:12px;color:#334155;border-top:1px solid #f1f5f9;vertical-align:top;">{escape(line["color"] or "—")}</td>'
-        f'<td align="right" style="padding:6px 10px;font-size:12px;color:#0f172a;border-top:1px solid #f1f5f9;vertical-align:top;white-space:nowrap;">{escape(line["qty"])} {escape(line["uom"])}</td>'
-        f'<td align="right" style="padding:6px 0;font-size:12px;color:#0f172a;border-top:1px solid #f1f5f9;vertical-align:top;white-space:nowrap;">{escape(line["amount"])}</td>'
+        f'<td align="right" style="padding:6px 0;font-size:12px;color:#0f172a;border-top:1px solid #f1f5f9;vertical-align:top;white-space:nowrap;">{escape(line["qty"])} {escape(line["uom"])}</td>'
         '</tr>'
     )

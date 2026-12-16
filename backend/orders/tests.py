@@ -6,6 +6,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
+from rest_framework.exceptions import ValidationError
 from rest_framework.test import APIClient
 
 from botocore.exceptions import ClientError
@@ -13,7 +14,8 @@ from botocore.exceptions import ClientError
 from orders.dispatch_digest import buyer_pos_due_for_dispatch, render_dispatch_digest
 from orders.monthly_receipts import clear_usd_inr_cache, monthly_order_receipts, usd_inr_rate
 from customers.models import Customer
-from orders.models import BuyerPO, BuyerPOLine, DispatchEmailLog, ProformaInvoice
+from orders.models import BuyerPO, BuyerPOLine, DispatchEmailLog, Indent, ProformaInvoice
+from orders.indent_numbers import fiscal_year_label, next_indent_number
 from orders.serializers import IndentSerializer
 
 
@@ -74,7 +76,10 @@ class DispatchDigestTests(TestCase):
         self.assertIn('BK-30-T 20', html)
         self.assertNotIn('BK-30-R 140', html)
         self.assertIn('SMI INT GROUP LTD', text)
-        self.assertIn('USD 980.00', html)
+        self.assertNotIn('USD 980.00', html)
+        self.assertNotIn('USD 980.00', text)
+        self.assertNotIn('>Value<', html)
+        self.assertNotIn('>Amount<', html)
 
 
 @override_settings(
@@ -313,6 +318,29 @@ class BuyerPoTaxTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn('include_tax', response.data)
+
+
+class IndentNumberTests(TestCase):
+    def test_next_number_skips_a_missing_earlier_indent(self):
+        pi = ProformaInvoice.objects.create(
+            pi_number='PI-NUM',
+            client_name='Buyer',
+            order_date=date(2026, 12, 16),
+        )
+        label = fiscal_year_label(date.today())
+        for suffix in ('001', '003'):
+            Indent.objects.create(
+                pi=pi,
+                indent_number=f'IND/{label}/{suffix}',
+                indent_date=date(2026, 12, 16),
+            )
+        self.assertEqual(next_indent_number(), f'IND/{label}/004')
+        with self.assertRaises(ValidationError):
+            IndentSerializer().validate_indent_number(f'IND/{label}/003')
+        self.assertEqual(
+            IndentSerializer().validate_indent_number(f'IND/{label}/004'),
+            f'IND/{label}/004',
+        )
 
 
 class ZipperLengthTests(TestCase):

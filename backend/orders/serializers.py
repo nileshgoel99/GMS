@@ -2,6 +2,7 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 import re
 
+from django.db import IntegrityError
 from django.db.models import Sum
 from rest_framework import serializers
 
@@ -963,11 +964,29 @@ class IndentSerializer(serializers.ModelSerializer):
             cleaned[line_id] = row
         return cleaned
 
+    def validate_indent_number(self, value):
+        number = (value or '').strip()
+        if not number:
+            raise serializers.ValidationError('Indent number is required.')
+        taken = Indent.objects.filter(indent_number=number)
+        if self.instance is not None:
+            taken = taken.exclude(pk=self.instance.pk)
+        if taken.exists():
+            raise serializers.ValidationError('This indent number is already used.')
+        return number
+
     def create(self, validated_data):
         fabric_data = validated_data.pop('fabric_lines', [])
         trim_data = validated_data.pop('trim_lines', [])
         self._apply_carton_boxes(validated_data)
-        indent = Indent.objects.create(**validated_data)
+        try:
+            indent = Indent.objects.create(**validated_data)
+        except IntegrityError:
+            if Indent.objects.filter(indent_number=validated_data.get('indent_number')).exists():
+                raise serializers.ValidationError({
+                    'indent_number': 'This indent number is already used.',
+                })
+            raise
         self._save_lines(indent, fabric_data, trim_data)
         self._upsert_templates(indent)
         return indent
