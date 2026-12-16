@@ -352,3 +352,18 @@ class ZipperLengthTests(TestCase):
         self.assertEqual(cleaned['13']['M'], '18.5')
         self.assertEqual(cleaned['13']['S'], '20')
         self.assertEqual(cleaned['13']['unit'], 'CMS')
+
+    def test_zipper_size_key_replaces_null_bytes(self):
+        cleaned = IndentSerializer().validate_zipper_sizes({
+            '79': {'unit': 'CMS', '30\x00BK-30-R': '18.5', '30\x00BK-30-T': '18'},
+        })
+        self.assertNotIn('\x00', repr(cleaned))
+        self.assertEqual(cleaned['79']['30|BK-30-R'], '18.5')
+        self.assertEqual(cleaned['79']['30|BK-30-T'], '18')
+
+    def test_zipper_size_key_keeps_product_codes_apart(self):
+        cleaned = IndentSerializer().validate_zipper_sizes({
+            '79': {'unit': 'CMS', '30|BK-30-R': '18.5', '30|BK-30-T': '20'},
+        })
+        self.assertEqual(cleaned['79']['30|BK-30-R'], '18.5')
+        self.assertEqual(cleaned['79']['30|BK-30-T'], '20')

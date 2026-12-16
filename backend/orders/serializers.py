@@ -957,7 +957,9 @@ class IndentSerializer(serializers.ModelSerializer):
             for size, raw in sizes.items():
                 if isinstance(raw, dict) or str(size or '').strip().lower() == 'unit':
                     continue
-                label = str(size or '').strip()
+                # Product-code columns used to be keyed with a null byte
+                # (size + code). PostgreSQL rejects that inside JSON.
+                label = str(size or '').replace('\x00', '|').strip()
                 length = clean_zipper_length(raw)
                 if label and length:
                     row[label] = length

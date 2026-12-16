@@ -130,7 +130,9 @@ export function sizeBreakdownColumn(entry) {
   const productCode = String(entry?.product_code ?? '').trim();
   if (!size && !productCode) return null;
   return {
-    key: productCode ? `${size}\0${productCode.toUpperCase()}` : size,
+    // A pipe, not a null byte: this key is stored in zipper JSON, and
+    // PostgreSQL cannot save a null character inside JSON.
+    key: productCode ? `${size}|${productCode.toUpperCase()}` : size,
     label: productCode || size,
     size,
     productCode,
