@@ -240,14 +240,17 @@ class MarkReceivedWithoutStockTests(TestCase):
         self.assertEqual(zipper['quantity_closed_without_stock'], '6.00')
         self.assertEqual(response.data['summary']['lines_still_open'], 1)
 
-    def test_a_non_admin_cannot_close_a_line(self):
+    def test_a_purchasing_user_can_close_a_line_without_touching_stock(self):
         response = self.buyer_client.post(
             f'/api/suppliers/{self.supplier.id}/lines/{self.zipper.id}/mark-received/',
         )
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 200, response.data)
         self.zipper.refresh_from_db()
-        self.assertEqual(self.zipper.quantity_received, Decimal('4'))
-        self.assertEqual(self.zipper.quantity_closed_without_stock, Decimal('0'))
+        self.stock.refresh_from_db()
+        self.assertEqual(self.zipper.quantity_received, Decimal('10'))
+        self.assertEqual(self.zipper.quantity_closed_without_stock, Decimal('6'))
+        self.assertEqual(self.stock.current_stock, Decimal('12'))
+        self.assertEqual(InventoryLog.objects.count(), 0)
 
     def test_another_suppliers_line_is_rejected(self):
         other = Supplier.objects.create(name='Other Mill', country='India')

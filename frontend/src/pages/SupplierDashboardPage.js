@@ -7,8 +7,6 @@ import {
 import { alpha } from '@mui/material/styles';
 import { ArrowBack, OpenInNew } from '@mui/icons-material';
 import PageHeader from '../components/PageHeader';
-import { useAuth } from '../context/AuthContext';
-import { isAdminUser } from '../config/permissions';
 import { suppliersAPI } from '../services/api';
 import { slate } from '../theme/appTheme';
 import { formatDateDisplay } from '../utils/formatDate';
@@ -115,7 +113,7 @@ const PurchaseEntryLinks = ({ entries, onOpen }) => {
   );
 };
 
-const LineTable = ({ lines, isAdmin, markingId, onMark, onOpenPurchase }) => (
+const LineTable = ({ lines, canMark, markingId, onMark, onOpenPurchase }) => (
   <Table size="small" sx={{ minWidth: 640, '& td, & th': { borderColor: slate[100], py: 0.85 }, '& td.font-numeric': { whiteSpace: 'nowrap' } }}>
     <TableHead>
       <TableRow>
@@ -144,7 +142,7 @@ const LineTable = ({ lines, isAdmin, markingId, onMark, onOpenPurchase }) => (
             <TableCell className="font-numeric" sx={{ fontSize: '0.84rem', fontWeight: 700, color: open ? 'warning.dark' : 'success.dark' }}>
               <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
                 <span>{open ? `${qty(line.quantity_pending)} ${line.unit}` : 'Received'}</span>
-                {isAdmin && open ? (
+                {canMark && open ? (
                   <Button
                     size="small"
                     disabled={markingId === line.id}
@@ -163,7 +161,7 @@ const LineTable = ({ lines, isAdmin, markingId, onMark, onOpenPurchase }) => (
   </Table>
 );
 
-const OrderCard = ({ po, onOpen, onOpenPurchase, isAdmin, markingId, onMark }) => (
+const OrderCard = ({ po, onOpen, onOpenPurchase, markingId, onMark }) => (
   <Paper
     elevation={0}
     sx={{
@@ -202,7 +200,7 @@ const OrderCard = ({ po, onOpen, onOpenPurchase, isAdmin, markingId, onMark }) =
       {po.lines.length ? (
         <LineTable
           lines={po.lines}
-          isAdmin={isAdmin && PENDING.has(po.status)}
+          canMark={PENDING.has(po.status)}
           markingId={markingId}
           onMark={onMark}
           onOpenPurchase={onOpenPurchase}
@@ -249,8 +247,6 @@ const matchesQuery = (supplier, query) => {
 export default function SupplierDashboardPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const isAdmin = isAdminUser(user);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -395,7 +391,6 @@ export default function SupplierDashboardPage() {
                   <OrderCard
                     key={po.id}
                     po={po}
-                    isAdmin={isAdmin}
                     markingId={markingId}
                     onMark={markReceived}
                     onOpen={(poId) => navigate(`/procurement/${poId}`)}
