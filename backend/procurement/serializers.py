@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from django.db.models import Sum
 from rest_framework import serializers
@@ -341,7 +341,20 @@ class POReceiptSerializer(serializers.ModelSerializer):
         return receipt
 
 
+class RoundedDecimalField(serializers.DecimalField):
+    """Keep the field's decimal places. Extra digits are rounded, not rejected."""
+
+    def validate_precision(self, value):
+        if self.decimal_places is not None:
+            quantum = Decimal('1').scaleb(-self.decimal_places)
+            value = value.quantize(quantum, rounding=ROUND_HALF_UP)
+        return super().validate_precision(value)
+
+
 class PurchaseBillLineSerializer(serializers.ModelSerializer):
+    quantity_billed = RoundedDecimalField(max_digits=12, decimal_places=2)
+    unit_price = RoundedDecimalField(max_digits=10, decimal_places=2, required=False)
+    total_price = RoundedDecimalField(max_digits=12, decimal_places=2, required=False)
     trim_name = serializers.CharField(source='trim.name', read_only=True)
     po_number = serializers.SerializerMethodField()
     quantity_ordered = serializers.SerializerMethodField()

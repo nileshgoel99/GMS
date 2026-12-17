@@ -7,7 +7,7 @@ from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from procurement.delivery_digest import render_supplier_delivery_digest, supplier_pos_for_delivery_brief
-from procurement.models import PurchaseOrder, PurchaseOrderItem
+from procurement.models import PurchaseBill, PurchaseOrder, PurchaseOrderItem
 from procurement.po_pdf import build_supplier_po_pdf, rupees_in_words
 from suppliers.models import Supplier
 
@@ -189,3 +189,54 @@ class SupplierDeliveryDigestTests(TestCase):
         self.assertIn('6 PCS still open', html)
         self.assertIn('Laxmi Enterprise', text)
         self.assertLess(html.find('Overdue'), html.find('Due this week'))
+
+
+class PurchaseBillRateRoundingTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        user = get_user_model().objects.create_superuser(
+            username='bill-admin',
+            password='secret',
+            email='bills@example.com',
+        )
+        self.client.force_authenticate(user)
+
+    def test_extra_rate_decimals_are_rounded_and_the_bill_saves(self):
+        response = self.client.post(
+            '/api/procurement/bills/',
+            {
+                'bill_number': 'INV-ROUND',
+                'supplier_name': 'Valley Textile',
+                'bill_date': '2026-12-17',
+                'status': 'DUE',
+                'items': [
+                    {
+                        'particulars': 'Velcro orange',
+                        'quantity_billed': '1200',
+                        'unit': 'MTRS',
+                        'unit_price': '8.186',
+                    },
+                    {
+                        'particulars': 'Velcro yellow',
+                        'quantity_billed': '600.005',
+                        'unit': 'MTRS',
+                        'unit_price': 8.186,
+                    },
+                    {
+                        'particulars': 'Velcro navy',
+                        'quantity_billed': '600',
+                        'unit': 'MTRS',
+                        'unit_price': '5.345',
+                    },
+                ],
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        bill = PurchaseBill.objects.get(bill_number='INV-ROUND')
+        rates = list(bill.items.order_by('serial_no').values_list('unit_price', 'quantity_billed'))
+        self.assertEqual(rates, [
+            (Decimal('8.19'), Decimal('1200.00')),
+            (Decimal('8.19'), Decimal('600.01')),
+            (Decimal('5.35'), Decimal('600.00')),
+        ])

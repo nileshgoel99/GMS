@@ -153,16 +153,60 @@ const syncDueDate = (prev, overrides = {}) => {
   return next;
 };
 
+const FIELD_LABELS = {
+  unit_price: 'rate',
+  quantity_billed: 'quantity',
+  total_price: 'amount',
+  hsn_code: 'HSN',
+  bill_number: 'bill number',
+  supplier_name: 'supplier name',
+};
+
+const fieldLabel = (key) => {
+  if (key === 'non_field_errors') return '';
+  return FIELD_LABELS[key] || String(key).replace(/_/g, ' ');
+};
+
+const flattenError = (value) => {
+  if (value == null || value === '') return '';
+  if (typeof value !== 'object') return String(value);
+  if (Array.isArray(value)) {
+    const lineErrors = value.some((item) => item && typeof item === 'object');
+    if (!lineErrors) {
+      return value.map((item) => (item == null ? '' : String(item))).filter(Boolean).join(' ');
+    }
+    return value.map((item, index) => {
+      const text = flattenError(item);
+      return text ? `Line ${index + 1}: ${text}` : '';
+    }).filter(Boolean).join(' · ');
+  }
+  return Object.entries(value).map(([key, inner]) => {
+    const text = flattenError(inner);
+    if (!text) return '';
+    const label = fieldLabel(key);
+    return label ? `${label}: ${text}` : text;
+  }).filter(Boolean).join('; ');
+};
+
 const formatApiError = (err, fallback = 'Something went wrong.') => {
   const data = err?.response?.data;
   if (!data) return err?.message || fallback;
   if (typeof data === 'string') return data;
   if (data.detail) return String(data.detail);
-  if (Array.isArray(data)) return data.map(String).join(' ');
+  if (Array.isArray(data)) return flattenError(data) || fallback;
   return Object.entries(data).map(([key, value]) => {
-    const msg = Array.isArray(value) ? value.join(' ') : String(value);
-    return key === 'non_field_errors' ? msg : `${key.replace(/_/g, ' ')}: ${msg}`;
-  }).join(' · ');
+    const text = flattenError(value);
+    if (!text) return '';
+    if (key === 'non_field_errors' || key === 'items') return text;
+    const label = fieldLabel(key);
+    return label ? `${label}: ${text}` : text;
+  }).filter(Boolean).join(' · ') || fallback;
+};
+
+const roundMoney = (value) => {
+  const n = parseFloat(value);
+  if (!Number.isFinite(n)) return '';
+  return (Math.round(n * 100) / 100).toFixed(2);
 };
 
 export default function PurchaseBillEditorPage() {
@@ -524,10 +568,10 @@ export default function PurchaseBillEditorPage() {
             trim: row.trim,
             particulars: row.particulars,
             hsn_code: row.hsn_code,
-            quantity_billed: parseFloat(row.quantity_billed) || 0,
+            quantity_billed: roundMoney(row.quantity_billed) || '0.00',
             unit: row.unit || 'PCS',
-            unit_price: parseFloat(row.unit_price) || 0,
-            ...(direct ? { total_price: parseFloat(row.amount_direct) || 0 } : {}),
+            unit_price: roundMoney(row.unit_price) || '0.00',
+            ...(direct ? { total_price: roundMoney(row.amount_direct) || '0.00' } : {}),
           };
         }),
       };
@@ -964,8 +1008,12 @@ export default function PurchaseBillEditorPage() {
                         placeholder="0"
                         value={row.quantity_billed}
                         onChange={(e) => updateLine(idx, 'quantity_billed', e.target.value)}
+                        onBlur={(e) => {
+                          const rounded = roundMoney(e.target.value);
+                          if (rounded) updateLine(idx, 'quantity_billed', rounded);
+                        }}
                         onKeyDown={fromPo ? undefined : onManualEnter(idx, 'quantity_billed')}
-                        inputProps={{ 'aria-label': 'Quantity' }}
+                        inputProps={{ 'aria-label': 'Quantity', step: '0.01' }}
                         sx={{ width: '100%', ...erpNumericInputSx }}
                       />
                       {fromPo && (pending != null || prev > 0) && (
@@ -1000,8 +1048,12 @@ export default function PurchaseBillEditorPage() {
                         placeholder="0.00"
                         value={row.unit_price}
                         onChange={(e) => updateLine(idx, 'unit_price', e.target.value)}
+                        onBlur={(e) => {
+                          const rounded = roundMoney(e.target.value);
+                          if (rounded) updateLine(idx, 'unit_price', rounded);
+                        }}
                         onKeyDown={fromPo ? undefined : onManualEnter(idx, 'unit_price')}
-                        inputProps={{ 'aria-label': 'Rate' }}
+                        inputProps={{ 'aria-label': 'Rate', step: '0.01' }}
                         sx={{ width: '100%', ...erpNumericInputSx }}
                       />
                     </TableCell>
@@ -1017,6 +1069,11 @@ export default function PurchaseBillEditorPage() {
                           placeholder="0.00"
                           value={amountValue}
                           onChange={(e) => updateLine(idx, 'amount_direct', e.target.value)}
+                          onBlur={(e) => {
+                            if (!amountLocked(row)) return;
+                            const rounded = roundMoney(e.target.value);
+                            if (rounded) updateLine(idx, 'amount_direct', rounded);
+                          }}
                           onFocus={(e) => e.target.select()}
                           onKeyDown={onManualEnter(idx, 'amount_direct')}
                           inputProps={{ 'aria-label': 'Amount' }}
