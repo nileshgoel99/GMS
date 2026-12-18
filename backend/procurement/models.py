@@ -357,6 +357,9 @@ class PurchaseBill(models.Model):
     total_amount = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     amount_paid = models.DecimalField(max_digits=14, decimal_places=2, default=0)
 
+    transport = models.CharField(max_length=120, blank=True, default='', help_text='Transporter name')
+    lr_number = models.CharField(max_length=40, blank=True, default='', help_text='Lorry receipt number')
+    vehicle_number = models.CharField(max_length=30, blank=True, default='', help_text='Vehicle number')
     notes = models.TextField(blank=True, default='')
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='created_purchase_bills')
     created_at = models.DateTimeField(auto_now_add=True)
@@ -457,7 +460,7 @@ class PurchaseBillLine(models.Model):
     hsn_code = models.CharField(max_length=20, blank=True, default='')
     quantity_billed = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0)])
     unit = models.CharField(max_length=20, blank=True, default='PCS')
-    unit_price = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    unit_price = models.DecimalField(max_digits=11, decimal_places=3, default=0)
     total_price = models.DecimalField(max_digits=12, decimal_places=2, default=0)
 
     class Meta:

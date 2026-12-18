@@ -9,6 +9,7 @@ import { alpha } from '@mui/material/styles';
 import { ordersAPI } from '../../services/api';
 import { slate } from '../../theme/appTheme';
 import { formatDateDisplay } from '../../utils/formatDate';
+import { sizeBreakdownColumn, sortSizeBreakdownEntries } from '../../utils/normalizeGarmentSize';
 import { formatTrimVariantDisplay, sortIndentTrimLines } from '../trims/trimConstants';
 import TrimOrderHistoryModal from '../trims/TrimOrderHistoryModal';
 
@@ -23,6 +24,16 @@ const buildColorQty = (piLines) => {
 };
 
 const val = (v) => (v != null && String(v).trim() !== '' ? v : '—');
+
+const lineSizeText = (line) => sortSizeBreakdownEntries(line?.size_breakdown || [])
+  .map((entry) => {
+    const column = sizeBreakdownColumn(entry);
+    const qty = parseInt(entry?.qty, 10) || 0;
+    if (!column || qty <= 0) return '';
+    return `${column.label}: ${qty.toLocaleString()}`;
+  })
+  .filter(Boolean)
+  .join(' · ');
 
 /** 2 decimals; hide .00 */
 const formatBomQty = (value) => {
@@ -206,15 +217,39 @@ export default function IndentViewModal({ open, indentId, onClose, page = false 
                 <Typography sx={{ fontWeight: 700, fontSize: '0.8rem', mb: 1, color: 'text.secondary' }}>
                   PI Line Items ({activeLines.length})
                 </Typography>
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-                  {activeLines.map((line) => (
-                    <Chip
-                      key={line.id}
-                      size="small"
-                      label={`${line.item_name}${line.color ? ` · ${line.color}` : ''} · ${(line.quantity_pcs || 0).toLocaleString()} pcs`}
-                      sx={{ fontWeight: 600, fontSize: '0.72rem' }}
-                    />
-                  ))}
+                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+                  {activeLines.map((line) => {
+                    const code = String(line.item_code || '').trim();
+                    const sizes = lineSizeText(line);
+                    return (
+                      <Box
+                        key={line.id}
+                        sx={{
+                          px: 1.25,
+                          py: 0.85,
+                          borderRadius: 1.5,
+                          border: `1px solid ${slate[200]}`,
+                          bgcolor: alpha(slate[50] || '#f8fafc', 0.8),
+                        }}
+                      >
+                        <Typography sx={{ fontWeight: 700, fontSize: '0.82rem', lineHeight: 1.35 }}>
+                          {line.item_name}
+                        </Typography>
+                        <Typography sx={{ fontSize: '0.75rem', color: 'text.secondary', mt: 0.25 }}>
+                          {[
+                            code ? `Code ${code}` : '',
+                            line.color,
+                            `${(line.quantity_pcs || 0).toLocaleString()} pcs`,
+                          ].filter(Boolean).join(' · ')}
+                        </Typography>
+                        {sizes ? (
+                          <Typography sx={{ fontSize: '0.72rem', fontWeight: 650, mt: 0.4, lineHeight: 1.4 }}>
+                            {sizes}
+                          </Typography>
+                        ) : null}
+                      </Box>
+                    );
+                  })}
                 </Box>
                 <Typography sx={{ fontSize: '0.82rem', fontWeight: 700, mt: 1 }}>
                   Total quantity: {totalQty.toLocaleString()} pcs

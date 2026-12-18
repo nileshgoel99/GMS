@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  Box, Button, Typography, TextField, Grid,
+  Box, Button, Typography, TextField, Grid, MenuItem,
   IconButton, Autocomplete, CircularProgress, Table, TableHead,
   TableBody, TableRow, TableCell, FormControlLabel, Radio, RadioGroup,
   Alert, Tooltip, Chip, InputAdornment,
@@ -23,6 +23,19 @@ import { computeBillPaymentDueDate, parsePaymentDays } from '../utils/paymentTer
 import { formatDateDMY } from '../utils/formatDate';
 import AppDateField from '../components/AppDateField';
 import { useUnsavedDraft, useMarkSavedWhenReady } from '../hooks/useUnsavedChanges';
+import { TRIM_UNIT_OPTIONS } from '../components/trims/trimConstants';
+
+const unitChoices = (current) => {
+  const value = String(current || '').trim();
+  if (!value) return TRIM_UNIT_OPTIONS;
+  const known = TRIM_UNIT_OPTIONS.some((unit) => unit.toLowerCase() === value.toLowerCase());
+  return known ? TRIM_UNIT_OPTIONS : [value, ...TRIM_UNIT_OPTIONS];
+};
+
+const unitChoiceValue = (current) => {
+  const value = String(current || '').trim();
+  return TRIM_UNIT_OPTIONS.find((unit) => unit.toLowerCase() === value.toLowerCase()) || value;
+};
 
 const asList = (d) => (Array.isArray(d) ? d : d?.results ?? []);
 
@@ -131,6 +144,9 @@ const initForm = () => ({
   bill_date: todayIso(),
   received_date: todayIso(),
   payment_terms: '',
+  transport: '',
+  lr_number: '',
+  vehicle_number: '',
   due_date: todayIso(),
   tax_mode: 'CGST_SGST',
   cgst_percent: '9',
@@ -203,11 +219,15 @@ const formatApiError = (err, fallback = 'Something went wrong.') => {
   }).filter(Boolean).join(' · ') || fallback;
 };
 
-const roundMoney = (value) => {
+const roundPlaces = (value, places) => {
   const n = parseFloat(value);
   if (!Number.isFinite(n)) return '';
-  return (Math.round(n * 100) / 100).toFixed(2);
+  const factor = 10 ** places;
+  return (Math.round(n * factor) / factor).toFixed(places);
 };
+
+const roundMoney = (value) => roundPlaces(value, 2);
+const roundRate = (value) => roundPlaces(value, 3);
 
 export default function PurchaseBillEditorPage() {
   const { id } = useParams();
@@ -256,6 +276,9 @@ export default function PurchaseBillEditorPage() {
             purchase_orders: poIds,
             po_number: b.po_number || '',
             payment_terms: b.payment_terms || '',
+            transport: b.transport || '',
+            lr_number: b.lr_number || '',
+            vehicle_number: b.vehicle_number || '',
             due_date: b.due_date || b.payment_due_date || '',
             bill_date: b.bill_date || todayIso(),
             received_date: b.received_date || b.bill_date || todayIso(),
@@ -549,6 +572,9 @@ export default function PurchaseBillEditorPage() {
         bill_date: form.bill_date,
         received_date: form.bill_date || null,
         payment_terms: form.payment_terms,
+        transport: (form.transport || '').trim(),
+        lr_number: (form.lr_number || '').trim(),
+        vehicle_number: (form.vehicle_number || '').trim(),
         due_date: computeBillPaymentDueDate({
           paymentTerms: form.payment_terms,
           billDate: form.bill_date,
@@ -570,7 +596,7 @@ export default function PurchaseBillEditorPage() {
             hsn_code: row.hsn_code,
             quantity_billed: roundMoney(row.quantity_billed) || '0.00',
             unit: row.unit || 'PCS',
-            unit_price: roundMoney(row.unit_price) || '0.00',
+            unit_price: roundRate(row.unit_price) || '0.000',
             ...(direct ? { total_price: roundMoney(row.amount_direct) || '0.00' } : {}),
           };
         }),
@@ -804,6 +830,45 @@ export default function PurchaseBillEditorPage() {
               />
             </ErpField>
           </Grid>
+          <Grid item xs={12} sm={6} md={4}>
+            <ErpField label="Transport">
+              <TextField
+                fullWidth
+                size="small"
+                placeholder="Transporter name"
+                value={form.transport}
+                onChange={(e) => setForm((f) => ({ ...f, transport: e.target.value }))}
+                inputProps={{ 'aria-label': 'Transport', maxLength: 120 }}
+                sx={erpInputSx}
+              />
+            </ErpField>
+          </Grid>
+          <Grid item xs={12} sm={6} md={4}>
+            <ErpField label="LR No.">
+              <TextField
+                fullWidth
+                size="small"
+                placeholder="Lorry receipt number"
+                value={form.lr_number}
+                onChange={(e) => setForm((f) => ({ ...f, lr_number: e.target.value }))}
+                inputProps={{ 'aria-label': 'LR number', maxLength: 40 }}
+                sx={erpInputSx}
+              />
+            </ErpField>
+          </Grid>
+          <Grid item xs={12} sm={6} md={4}>
+            <ErpField label="Vehicle No.">
+              <TextField
+                fullWidth
+                size="small"
+                placeholder="MH12AB1234"
+                value={form.vehicle_number}
+                onChange={(e) => setForm((f) => ({ ...f, vehicle_number: e.target.value }))}
+                inputProps={{ 'aria-label': 'Vehicle number', maxLength: 30 }}
+                sx={erpInputSx}
+              />
+            </ErpField>
+          </Grid>
         </Grid>
       </ErpSection>
 
@@ -1028,32 +1093,35 @@ export default function PurchaseBillEditorPage() {
                       )}
                     </TableCell>
                     <TableCell sx={{ fontSize: '13px', fontWeight: 600, color: slate[700] }}>
-                      {fromPo ? (row.unit || '—') : (
-                        <TextField
-                          size="small"
-                          fullWidth
-                          placeholder="PCS"
-                          value={row.unit}
-                          onChange={(e) => updateLine(idx, 'unit', e.target.value)}
-                          onKeyDown={onManualEnter(idx, 'unit')}
-                          inputProps={{ 'aria-label': 'Unit' }}
-                          sx={erpInputSx}
-                        />
-                      )}
+                      <TextField
+                        select
+                        size="small"
+                        fullWidth
+                        value={unitChoiceValue(row.unit) || 'PCS'}
+                        onChange={(e) => updateLine(idx, 'unit', e.target.value)}
+                        onKeyDown={fromPo ? undefined : onManualEnter(idx, 'unit')}
+                        SelectProps={{ displayEmpty: true }}
+                        inputProps={{ 'aria-label': 'Unit' }}
+                        sx={erpInputSx}
+                      >
+                        {unitChoices(row.unit).map((unit) => (
+                          <MenuItem key={unit} value={unit}>{unit}</MenuItem>
+                        ))}
+                      </TextField>
                     </TableCell>
                     <TableCell align="right">
                       <TextField
                         size="small"
                         type="number"
-                        placeholder="0.00"
+                        placeholder="0.000"
                         value={row.unit_price}
                         onChange={(e) => updateLine(idx, 'unit_price', e.target.value)}
                         onBlur={(e) => {
-                          const rounded = roundMoney(e.target.value);
+                          const rounded = roundRate(e.target.value);
                           if (rounded) updateLine(idx, 'unit_price', rounded);
                         }}
                         onKeyDown={fromPo ? undefined : onManualEnter(idx, 'unit_price')}
-                        inputProps={{ 'aria-label': 'Rate', step: '0.01' }}
+                        inputProps={{ 'aria-label': 'Rate', step: '0.001' }}
                         sx={{ width: '100%', ...erpNumericInputSx }}
                       />
                     </TableCell>

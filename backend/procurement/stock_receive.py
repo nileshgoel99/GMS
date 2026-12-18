@@ -161,8 +161,9 @@ def post_purchase_bill_to_stock(bill, user):
         stock_before = inv.current_stock or Decimal('0')
         inv.current_stock = stock_before + qty
         inv.save(update_fields=['current_stock', 'updated_at'])
+        stock_cost = Decimal(line.unit_price or 0).quantize(Decimal('0.01'))
         if line.unit_price:
-            inv.unit_cost = line.unit_price
+            inv.unit_cost = stock_cost
             inv.save(update_fields=['unit_cost', 'updated_at'])
 
         InventoryLog.objects.create(
@@ -173,7 +174,7 @@ def post_purchase_bill_to_stock(bill, user):
             reference_id=str(bill.id),
             reference_number=bill.internal_ref,
             vendor_supplier=bill.supplier_name,
-            unit_cost=line.unit_price,
+            unit_cost=stock_cost,
             stock_before=stock_before,
             stock_after=inv.current_stock,
             created_by=user,

@@ -353,7 +353,7 @@ class RoundedDecimalField(serializers.DecimalField):
 
 class PurchaseBillLineSerializer(serializers.ModelSerializer):
     quantity_billed = RoundedDecimalField(max_digits=12, decimal_places=2)
-    unit_price = RoundedDecimalField(max_digits=10, decimal_places=2, required=False)
+    unit_price = RoundedDecimalField(max_digits=11, decimal_places=3, required=False)
     total_price = RoundedDecimalField(max_digits=12, decimal_places=2, required=False)
     trim_name = serializers.CharField(source='trim.name', read_only=True)
     po_number = serializers.SerializerMethodField()

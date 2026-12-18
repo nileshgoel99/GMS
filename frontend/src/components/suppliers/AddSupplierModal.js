@@ -11,7 +11,8 @@ import {
   CheckCircle, Category,
 } from '@mui/icons-material';
 import { alpha, useTheme } from '@mui/material/styles';
-import { suppliersAPI } from '../../services/api';
+import { ordersAPI, suppliersAPI } from '../../services/api';
+import { TRIM_CATEGORY_SUGGESTIONS } from '../trims/trimConstants';
 import { slate, warm } from '../../theme/appTheme';
 import { confirmDiscardUnsaved } from '../../hooks/useUnsavedChanges';
 
@@ -178,6 +179,7 @@ export default function AddSupplierModal({ open, onClose, onSaved, editing = nul
   const [emailDraft, setEmailDraft] = useState('');
   const [emailError, setEmailError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [supplyOptions, setSupplyOptions] = useState(TRIM_CATEGORY_SUGGESTIONS);
   const baselineRef = useRef(JSON.stringify(emptySupplierForm()));
   const wasOpen = useRef(false);
 
@@ -191,6 +193,43 @@ export default function AddSupplierModal({ open, onClose, onSaved, editing = nul
     }
     wasOpen.current = open;
   }, [open, editing]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let active = true;
+    (async () => {
+      const names = [];
+      const seen = new Set();
+      const addName = (value) => {
+        const label = String(value || '').trim();
+        const key = label.toLowerCase();
+        if (!key || seen.has(key)) return;
+        seen.add(key);
+        names.push(label);
+      };
+      TRIM_CATEGORY_SUGGESTIONS.forEach(addName);
+      try {
+        let page = 1;
+        let more = true;
+        while (more && page <= 20) {
+          const res = await ordersAPI.getTrimsMaster({ page, page_size: 200, ordering: 'name' });
+          const data = res.data;
+          const rows = Array.isArray(data) ? data : (data?.results || []);
+          rows.forEach((row) => {
+            addName(row?.name);
+            addName(row?.category);
+          });
+          more = !Array.isArray(data) && Boolean(data?.next);
+          page += 1;
+        }
+      } catch {
+        /* Category suggestions stay available if the trim library cannot be loaded. */
+      }
+      if (!active) return;
+      setSupplyOptions(names.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })));
+    })();
+    return () => { active = false; };
+  }, [open]);
 
   const isDirty = open && JSON.stringify(form) !== baselineRef.current;
 
@@ -610,8 +649,10 @@ export default function AddSupplierModal({ open, onClose, onSaved, editing = nul
                 <Autocomplete
                   multiple
                   freeSolo
-                  options={[]}
+                  options={supplyOptions}
+                  filterSelectedOptions
                   value={form.supplies_in || []}
+                  componentsProps={{ popper: { style: { zIndex: 13000 } } }}
                   onChange={(_, v) => setForm((f) => ({
                     ...f,
                     supplies_in: [...new Set(v.map((x) => String(x).trim()).filter(Boolean))],
@@ -632,8 +673,8 @@ export default function AddSupplierModal({ open, onClose, onSaved, editing = nul
                       {...params}
                       size="small"
                       label="Trim types / names"
-                      placeholder="Type a trim name and press Enter"
-                      helperText="Used to segregate and prioritize suppliers when building indents"
+                      placeholder="Type velcro, zipper, or another trim"
+                      helperText="Pick a match from the list, or type a new name and press Enter"
                     />
                   )}
                 />

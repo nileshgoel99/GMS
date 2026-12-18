@@ -201,7 +201,7 @@ class PurchaseBillRateRoundingTests(TestCase):
         )
         self.client.force_authenticate(user)
 
-    def test_extra_rate_decimals_are_rounded_and_the_bill_saves(self):
+    def test_a_three_decimal_rate_is_kept_and_the_bill_saves(self):
         response = self.client.post(
             '/api/procurement/bills/',
             {
@@ -209,6 +209,9 @@ class PurchaseBillRateRoundingTests(TestCase):
                 'supplier_name': 'Valley Textile',
                 'bill_date': '2026-12-17',
                 'status': 'DUE',
+                'transport': 'VRL Logistics',
+                'lr_number': 'LR-4412',
+                'vehicle_number': 'MH12AB1234',
                 'items': [
                     {
                         'particulars': 'Velcro orange',
@@ -220,7 +223,7 @@ class PurchaseBillRateRoundingTests(TestCase):
                         'particulars': 'Velcro yellow',
                         'quantity_billed': '600.005',
                         'unit': 'MTRS',
-                        'unit_price': 8.186,
+                        'unit_price': 8.1864,
                     },
                     {
                         'particulars': 'Velcro navy',
@@ -234,9 +237,12 @@ class PurchaseBillRateRoundingTests(TestCase):
         )
         self.assertEqual(response.status_code, 201, response.data)
         bill = PurchaseBill.objects.get(bill_number='INV-ROUND')
+        self.assertEqual(bill.transport, 'VRL Logistics')
+        self.assertEqual(bill.lr_number, 'LR-4412')
+        self.assertEqual(bill.vehicle_number, 'MH12AB1234')
         rates = list(bill.items.order_by('serial_no').values_list('unit_price', 'quantity_billed'))
         self.assertEqual(rates, [
-            (Decimal('8.19'), Decimal('1200.00')),
-            (Decimal('8.19'), Decimal('600.01')),
-            (Decimal('5.35'), Decimal('600.00')),
+            (Decimal('8.186'), Decimal('1200.00')),
+            (Decimal('8.186'), Decimal('600.01')),
+            (Decimal('5.345'), Decimal('600.00')),
         ])
